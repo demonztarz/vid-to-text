@@ -73,7 +73,9 @@ func Recognize(ctx context.Context, image, base string, o Options) (*Layout, err
 		args = append(args, "--tessdata-dir", o.TessData)
 	}
 	args = append(args, o.ExtraFlags...)
-	args = append(args, "-c", "preserve_interword_spaces=0", "hocr", "txt")
+	// set the outputs with -c rather than the "hocr"/"txt" config files, which
+	// are not found when --tessdata-dir points at a downloaded model folder
+	args = append(args, "-c", "preserve_interword_spaces=0", "-c", "tessedit_create_hocr=1", "-c", "tessedit_create_txt=1")
 	if _, err := tools.Run(ctx, "tesseract", args...); err != nil {
 		return nil, err
 	}

@@ -28,22 +28,58 @@ filters and text renderer are part of the program; the fonts are embedded.
    [Releases page](https://github.com/demonztarz/vid-to-text/releases) and
    unpack it (or build it yourself, see *Building*). Each bundle holds the
    program, `QUICKSTART.txt`, and empty `tools` and `models` folders.
-2. Make `ffmpeg`, `ffprobe` and `tesseract` available, either:
-   * installed normally on `PATH` (Linux: `apt install ffmpeg tesseract-ocr`;
-     macOS: `brew install ffmpeg tesseract`; Windows: the ffmpeg "essentials"
-     build and the UB-Mannheim Tesseract installer), **or**
-   * copied into a `tools` folder next to `vid2text` (it also looks in
-     `tools/bin`, `tools/ffmpeg/bin` and `tools/tesseract`), so the whole thing
-     can be carried around as one folder, **or**
-   * in a folder named by the `VID2TEXT_TOOLS` environment variable.
-3. Check it: `vid2text doctor`
-4. Optional, for better recognition: `vid2text models` downloads Tesseract's
-   higher-accuracy English model (`tessdata_best`) from GitHub. If direct
-   downloads are blocked it falls back to a shallow `git clone`. Models are
-   kept in `models/` next to the executable if that folder exists, else in
-   `~/.vid2text/models` (or `VID2TEXT_MODELS`).
+2. Open the app (double-click `vid2text`, see *Use*). If `ffmpeg` or
+   `tesseract` is missing it shows **Setup needed**; press **Set up
+   automatically**:
+   * Windows: downloads an LGPL ffmpeg build (BtbN/FFmpeg-Builds) and the
+     UB-Mannheim Tesseract installer from GitHub, into the `tools` folder
+     next to `vid2text` (or `~/vid2text/tools` if that folder is read-only).
+   * macOS: runs `brew install ffmpeg tesseract` (needs Homebrew).
+   * Linux: install them with your package manager (`apt install ffmpeg tesseract-ocr`).
+
+   Or install them yourself, either on `PATH`, in a `tools` folder next to
+   `vid2text` (it also looks in `tools/bin`, `tools/ffmpeg/bin` and
+   `tools/tesseract`), or in a folder named by `VID2TEXT_TOOLS`.
+   `vid2text doctor` lists what is found.
+3. Optional, for better recognition: the Setup page (or `vid2text models`)
+   downloads Tesseract's higher-accuracy English model (`tessdata_best`) from
+   GitHub, falling back to a shallow `git clone` if direct downloads are
+   blocked. Models are kept in `models/` next to the executable if that
+   folder exists, else in `~/.vid2text/models` (or `VID2TEXT_MODELS`). A run
+   with "higher accuracy" on downloads it by itself when it is missing.
 
 ## Use
+
+### The app
+
+Double-click `vid2text` (or run it with no arguments). It starts a small
+server on `127.0.0.1` only and opens it in an app window of Microsoft Edge
+or Google Chrome (or your default browser if neither is installed). The
+console window that comes with it closes by itself a few minutes after the
+app window is closed, unless a job is still running. Dragging a video onto
+`vid2text` opens the app with that video ready to start.
+
+* **Projects**: choose or drag in a video, pick options, press Start. Each
+  project is a run folder (below) in `runs/` next to the program, or
+  `~/vid2text/runs` if that is read-only (`VID2TEXT_RUNS` or `-runs` to
+  change).
+* **Project page**: progress of every stage, *redo from here* on any
+  stage, the log, and per-project settings.
+* **Pages**: the cleaned page, the page before cleanup, the rebuilt page
+  and the overlay check, with the rebuild's match score.
+* **Proofread**: the page with every recognised line boxed; edit text,
+  style, bold/italic, delete a line, keep it as a picture, mark a drop
+  cap, split a line, draw a box to add a missing line or mark a picture.
+  Edits are written to a marked block at the end of the page's correction
+  file, so hand-written commands above it are kept. *Save & rebuild*
+  updates the rebuilt PDF.
+* **Results**: the PDFs and text, QA images and sharpness table.
+
+`vid2text app -no-browser -port 8080` prints the address instead of opening
+a window; `-stay` keeps it running after the window closes. The address
+holds a one-time key, so other web pages cannot use the app's server.
+
+### Command line
 
 ```
 vid2text run recording.mp4 -small -best

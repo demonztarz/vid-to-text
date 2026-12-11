@@ -63,6 +63,7 @@ func (r *Run) Frames(ctx context.Context) error {
 	_, err := track.Run(ctx, r.Cfg.Input, dir, track.Options{
 		ROI: r.Cfg.ROI, Color: r.Cfg.Color, Step: r.Cfg.Step, BlendRatio: r.Cfg.Blend,
 		MinGap: r.Cfg.MinGap, PageHeight: r.Cfg.PageH, Log: r.Logf,
+		Progress: func(done, total int) { r.SetStatus(DirFrames, done, total, "running", "") },
 	})
 	if err != nil {
 		return err
@@ -291,42 +292,73 @@ func addTextLayer(pg *pdf.Page, lay *ocr.Layout, k, ph float64) {
 	}
 }
 
-// Models builds typeset page models from OCR results, optionally applying
-// the correction files. Repeated headers, footers and page numbers are
-// made consistent across pages.
-func (r *Run) Models(applyCorrections bool) ([]*rebuild.Model, []string, error) {
+// AutoModels builds typeset page models from OCR results without any
+// corrections: styles, pictures, rules, and repeated headers, footers and
+// page numbers made consistent across pages. It also makes sure every page
+// has a correction file.
+func (r *Run) AutoModels() ([]*rebuild.Model, []string, error) {
 	lays, err := r.layouts()
 	if err != nil {
 		return nil, nil, err
 	}
-	var models []*rebuild.Model
-	var notes []string
-	for _, lay := range lays {
+	models := make([]*rebuild.Model, len(lays))
+	errs := make([]error, len(lays))
+	img.ParallelFor(len(lays), func(i int) {
+		lay := lays[i]
 		m := rebuild.FromLayout(lay.Page, lay, lay.Photo, r.Cfg.DPI)
 		page, err := img.Load(lay.Image)
 		if err != nil {
-			return nil, nil, err
+			errs[i] = err
+			return
 		}
 		m.FindGraphics(page)
-		models = append(models, m)
+		models[i] = m
+	})
+	for _, e := range errs {
+		if e != nil {
+			return nil, nil, e
+		}
 	}
-	notes = append(notes, rebuild.FixRunningHeads(models)...)
-	cdir := r.Path(DirCorrections)
-	os.MkdirAll(cdir, 0o755)
+	notes := rebuild.FixRunningHeads(models)
+	os.MkdirAll(r.Path(DirCorrections), 0o755)
 	for _, m := range models {
-		cf := filepath.Join(cdir, fmt.Sprintf("page-%04d.txt", m.N))
-		if err := rebuild.EnsureTemplate(cf, m.N); err != nil {
+		if err := rebuild.EnsureTemplate(r.CorrectionPath(m.N), m.N); err != nil {
 			return nil, nil, err
 		}
-		if applyCorrections {
-			cmds, err := rebuild.ParseCorrections(cf)
-			if err != nil {
-				return nil, nil, err
-			}
-			for _, p := range m.Apply(cmds) {
-				notes = append(notes, fmt.Sprintf("page %d: %s", m.N, p))
-			}
+	}
+	return models, notes, nil
+}
+
+// CorrectionPath is the correction file of page n.
+func (r *Run) CorrectionPath(n int) string {
+	return r.Path(DirCorrections, fmt.Sprintf("page-%04d.txt", n))
+}
+
+// ApplyCorrections applies page m's correction file to m (in place).
+func (r *Run) ApplyCorrections(m *rebuild.Model) ([]string, error) {
+	cmds, err := rebuild.ParseCorrections(r.CorrectionPath(m.N))
+	if err != nil {
+		return nil, err
+	}
+	var notes []string
+	for _, p := range m.Apply(cmds) {
+		notes = append(notes, fmt.Sprintf("page %d: %s", m.N, p))
+	}
+	return notes, nil
+}
+
+// Models builds the page models, optionally with corrections applied.
+func (r *Run) Models(applyCorrections bool) ([]*rebuild.Model, []string, error) {
+	models, notes, err := r.AutoModels()
+	if err != nil || !applyCorrections {
+		return models, notes, err
+	}
+	for _, m := range models {
+		n, err := r.ApplyCorrections(m)
+		if err != nil {
+			return nil, nil, err
 		}
+		notes = append(notes, n...)
 	}
 	return models, notes, nil
 }

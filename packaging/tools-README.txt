@@ -1,4 +1,6 @@
-Put the helper programs here (optional - they can also be installed normally).
+Helper programs go here. The app's "Set up automatically" button fills
+this folder for you on Windows. You can also put them here by hand, or
+install them normally.
 
 vid2text looks for them in this folder, in tools/bin, tools/ffmpeg/bin and
 tools/tesseract, then next to vid2text itself, then on PATH.

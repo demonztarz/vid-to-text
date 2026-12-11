@@ -5,43 +5,45 @@ vid2text turns a screen recording of someone scrolling through a document
 into clean page images, a searchable PDF and a rebuilt, typeset PDF.
 It is one program: no Python or other runtime is needed.
 
-1. Get the two helper programs
-   vid2text uses ffmpeg (reads the video) and Tesseract (reads the text).
-   Either install them normally, or copy them into the "tools" folder
-   next to vid2text - see tools/README.txt.
+1. Open the app
+   Windows : double-click vid2text.exe. A small black window opens (keep it
+             open; it closes by itself when you close the app) and the app
+             opens in its own window. You can also drag a video onto
+             vid2text.exe.
+   macOS   : the first time, right-click vid2text > Open (it is not
+             notarised), or run: xattr -d com.apple.quarantine vid2text
+   Linux   : run ./vid2text
 
-   Windows : ffmpeg "essentials" build (gyan.dev) and the Tesseract
-             installer from UB-Mannheim (github.com/UB-Mannheim/tesseract)
-   macOS   : brew install ffmpeg tesseract
-   Linux   : sudo apt install ffmpeg tesseract-ocr
+   The app uses Microsoft Edge or Google Chrome to draw its window. If
+   neither is installed it opens in your normal browser. Everything stays
+   on your computer.
 
-2. Check that everything is found
-     vid2text doctor
+2. One-time setup
+   vid2text needs two free helper programs: ffmpeg (reads the video) and
+   Tesseract (reads the text). If they are missing the app shows
+   "Setup needed": press "Set up automatically".
+     Windows : downloads both from GitHub into the "tools" folder next to
+               vid2text (Windows asks permission for the Tesseract installer).
+     macOS   : installs both with Homebrew (install it first from brew.sh).
+     Linux   : sudo apt install ffmpeg tesseract-ocr
+   To install them by hand instead, see tools/README.txt.
 
-3. (Optional, recommended) download the higher-accuracy English model
-     vid2text models
-   It is saved in the "models" folder next to vid2text.
+3. Make a project
+   Press "Choose video..." (or drag the video into the window), check the
+   options and press Start. Progress shows at the top; it takes a few
+   minutes for a long video.
 
-4. Run it
+4. Check and fix
+   Pages tab : the cleaned pages, the rebuilt pages and an overlay check.
+   Proofread : click a page's Proofread button to fix wrong words, styles,
+               missing lines or pictures, then "Save & rebuild".
+   Results   : the PDFs and text files, and quality checks.
+               Files are in runs/<project>/output next to vid2text.
+
+Command line
+   Everything also works without the window, for scripts:
      vid2text run recording.mp4 -small -best
-
-   Windows: you can also drag a video file onto "drop-video-here.bat".
-   macOS: the first time, right-click vid2text > Open (or run
-   "xattr -d com.apple.quarantine vid2text") because it is not notarised.
-
-   Results go to runs/<video name>/:
-     output/   <name>.pdf (searchable), <name>-small.pdf,
-               <name>-rebuilt.pdf (typeset), text files
-     5-corrections/proof/   proofreading sheets
-     qa/       thumbnails, close-ups, sharpness scores
-
-5. Fix recognition mistakes (optional)
-   Edit runs/<name>/5-corrections/page-NNNN.txt (instructions are inside),
-   then:
-     vid2text rebuild -run runs/<name>
-
-Long videos take several minutes. To run in the background:
-     vid2text run recording.mp4 -background
-     vid2text status -run runs/recording
+     vid2text doctor
+     vid2text help
 
 Full documentation: README.md

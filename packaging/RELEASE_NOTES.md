@@ -11,12 +11,13 @@ Standalone builds of vid2text: no Python or other runtime needed.
 | Linux (x86-64) | `vid2text-…-linux-amd64.tar.gz` |
 | Linux (ARM64) | `vid2text-…-linux-arm64.tar.gz` |
 
-You also need **ffmpeg** and **Tesseract** (installed normally, or copied
-into the bundle's `tools` folder). Run `vid2text doctor` to check, and
-`vid2text models` once for the higher-accuracy English model.
+**Double-click `vid2text`** to open the app. The first time, it offers to
+set up the two helper programs it needs (ffmpeg and Tesseract): on Windows
+it downloads them for you, on a Mac it uses Homebrew. Then choose a video
+(or drag it into the window) and press Start.
 
-Windows users can drag a video onto `drop-video-here.bat`. On a Mac, the
-first time, right-click `vid2text` and choose Open (the program is not
-notarised by Apple).
+On a Mac, the first time, right-click `vid2text` and choose Open (the
+program is not notarised by Apple). Everything also works from the command
+line: `vid2text help`.
 
 `SHA256SUMS.txt` lists checksums for verifying downloads.

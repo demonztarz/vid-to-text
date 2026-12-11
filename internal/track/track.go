@@ -61,6 +61,7 @@ type Options struct {
 	MinPage    int     // minimum page height (px)
 	PageHeight int     // if >0 and no gaps are found, cut the strip at this height
 	Log        func(format string, a ...any)
+	Progress   func(done, total int) // frames read so far, of about total
 }
 
 func (o *Options) defaults() {
@@ -309,6 +310,9 @@ func Run(ctx context.Context, path, dir string, o Options) (*Track, error) {
 			anchorIdx = len(tr.Frames)
 		}
 		tr.Frames = append(tr.Frames, f)
+		if o.Progress != nil && len(tr.Frames)%25 == 0 {
+			o.Progress(len(tr.Frames), max(len(tr.Frames), inf.Frames/o.Step))
+		}
 		profiles[len(tr.Frames)-1] = rowProfile(g)
 		queue = append(queue, pending{fi: len(tr.Frames) - 1, img: fr})
 		if err := flush(false); err != nil {

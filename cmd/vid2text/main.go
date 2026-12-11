@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/demonztarz/vid-to-text/internal/gui"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -27,6 +28,9 @@ var version = "dev"
 const usage = `vid2text %s - pages, searchable PDF and typeset rebuild from a scrolling video
 
 Usage:
+  vid2text                               open the app window (same as double-clicking)
+  vid2text <video>                       open the app with a new project for this video
+  vid2text app [-port N] [-no-browser] [-runs folder] [-stay]
   vid2text run <video> [options]        run every stage (resumes where it stopped)
   vid2text <stage> -run <folder>        run one stage again in an existing run folder
   vid2text status -run <folder>         show progress of a (background) run
@@ -48,17 +52,26 @@ Options for run (also accepted by the stage commands, and saved in run.json):
 `
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, usage, version)
-		newFlags("run").PrintDefaults()
-		os.Exit(2)
-	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	if len(os.Args) < 2 {
+		// double-clicked: open the app window
+		exitOn(cmdApp(ctx, nil, ""))
+		return
+	}
 	cmd := os.Args[1]
 	args := os.Args[2:]
+	if _, known := commands[cmd]; !known && !strings.HasPrefix(cmd, "-") {
+		if _, err := os.Stat(cmd); err == nil {
+			// a video was dropped onto the program
+			exitOn(cmdApp(ctx, nil, cmd))
+			return
+		}
+	}
 	var err error
 	switch cmd {
+	case "app", "gui":
+		err = cmdApp(ctx, args, "")
 	case "run":
 		err = cmdRun(ctx, args)
 	case "frames", "combine", "clean", "ocr", "pdf", "proof", "rebuild", "qa":
@@ -77,10 +90,42 @@ func main() {
 	default:
 		err = fmt.Errorf("unknown command %q (try 'vid2text help')", cmd)
 	}
+	exitOn(err)
+}
+
+var commands = map[string]bool{"app": true, "gui": true, "run": true, "frames": true, "combine": true, "clean": true,
+	"ocr": true, "pdf": true, "proof": true, "rebuild": true, "qa": true, "status": true, "models": true,
+	"doctor": true, "version": true, "help": true}
+
+func exitOn(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+		pauseIfOwnConsole()
 		os.Exit(1)
 	}
+}
+
+// cmdApp opens the graphical app. video, if set, starts a new project.
+func cmdApp(ctx context.Context, args []string, video string) error {
+	fs := flag.NewFlagSet("app", flag.ExitOnError)
+	port := fs.Int("port", 0, "port to listen on (0 = any free port)")
+	noBrowser := fs.Bool("no-browser", false, "do not open a window; print the address instead")
+	runs := fs.String("runs", "", "folder for projects (default: runs next to the program, or ~/vid2text/runs)")
+	stay := fs.Bool("stay", false, "keep running after the app window is closed")
+	fs.Parse(args)
+	if video == "" && fs.NArg() > 0 {
+		video = fs.Arg(0)
+	}
+	if video != "" {
+		if abs, err := filepath.Abs(video); err == nil {
+			video = abs
+		}
+	}
+	opt := gui.Options{Version: version, RunsDir: *runs, Port: *port, NoBrowser: *noBrowser, StartVideo: video}
+	if !*stay && !*noBrowser {
+		opt.IdleExit = 3 * time.Minute
+	}
+	return gui.Serve(ctx, opt)
 }
 
 type flags struct {

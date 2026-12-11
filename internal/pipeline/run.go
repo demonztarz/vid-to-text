@@ -175,6 +175,17 @@ func ReadStatus(dir string) (Status, error) {
 	return s, json.Unmarshal(b, &s)
 }
 
+// Done reports whether a stage folder has finished (frames, combine,
+// clean, ocr, rebuild or the folder names).
+func (r *Run) Done(stage string) bool {
+	if d, ok := stageAlias[stage]; ok {
+		stage = d
+	}
+	return r.done(stage)
+}
+
+var stageAlias = map[string]string{"frames": DirFrames, "combine": DirPages, "pages": DirPages, "clean": DirClean, "ocr": DirOCR, "rebuild": DirRebuilt}
+
 // marker files record finished stages so a run can resume.
 func (r *Run) done(stage string) bool {
 	_, err := os.Stat(r.Path(stage, ".done"))
@@ -187,8 +198,7 @@ func (r *Run) markDone(stage string) error {
 
 // Invalidate removes the done-markers of a stage and all later stages.
 func (r *Run) Invalidate(stage string) {
-	alias := map[string]string{"frames": DirFrames, "combine": DirPages, "pages": DirPages, "clean": DirClean, "ocr": DirOCR, "rebuild": DirRebuilt}
-	if d, ok := alias[stage]; ok {
+	if d, ok := stageAlias[stage]; ok {
 		stage = d
 	}
 	order := []string{DirFrames, DirPages, DirClean, DirOCR, DirRebuilt}

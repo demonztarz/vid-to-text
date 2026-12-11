@@ -37,10 +37,32 @@ func SearchDirs() []string {
 		// Windows Tesseract installers put the program in its own folder.
 		dirs = append(dirs, filepath.Join(d, "tools", "tesseract"), filepath.Join(d, "tools", "ffmpeg", "bin"))
 	}
+	u := UserToolsDir()
+	dirs = append(dirs, u, filepath.Join(u, "tesseract"))
 	if runtime.GOOS == "windows" {
 		dirs = append(dirs, `C:\Program Files\Tesseract-OCR`)
 	}
+	if runtime.GOOS == "darwin" { // Homebrew, which GUI-launched programs may not have on PATH
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	}
 	return dirs
+}
+
+// UserToolsDir is where the app installs helper programs: the "tools"
+// folder next to vid2text when it can write there, else ~/vid2text/tools.
+func UserToolsDir() string {
+	if exe, err := os.Executable(); err == nil {
+		d := filepath.Join(filepath.Dir(exe), "tools")
+		if os.MkdirAll(d, 0o755) == nil {
+			if f, err := os.CreateTemp(d, ".w"); err == nil {
+				f.Close()
+				os.Remove(f.Name())
+				return d
+			}
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "vid2text", "tools")
 }
 
 // Find returns the full path of a program, or an error explaining how to get it.

@@ -1,7 +1,8 @@
 @echo off
-rem Drag a video file onto this file to process it.
+rem Drag a video file onto this file to process it without the app window.
+rem (You can also just double-click vid2text.exe to use the app.)
 if "%~1"=="" (
-  echo Drag a video file onto this file, or run: vid2text run video.mp4
+  echo Drag a video file onto this file, or double-click vid2text.exe to open the app.
   pause
   exit /b 1
 )

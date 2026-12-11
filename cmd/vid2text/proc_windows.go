@@ -3,8 +3,12 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
+	"os"
 	"os/exec"
 	"syscall"
+	"unsafe"
 )
 
 const (
@@ -31,4 +35,20 @@ func processAlive(pid int) bool {
 		return false
 	}
 	return code == 259 // STILL_ACTIVE
+}
+
+// pauseIfOwnConsole keeps the window open after an error when the
+// program was started by double-click (its console has no other process).
+func pauseIfOwnConsole() {
+	k := syscall.NewLazyDLL("kernel32.dll")
+	p := k.NewProc("GetConsoleProcessList")
+	if p.Find() != nil {
+		return
+	}
+	var ids [4]uint32
+	n, _, _ := p.Call(uintptr(unsafe.Pointer(&ids[0])), 4)
+	if n == 1 {
+		fmt.Fprint(os.Stderr, "\nPress Enter to close this window.")
+		bufio.NewReader(os.Stdin).ReadString('\n')
+	}
 }
