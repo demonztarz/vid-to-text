@@ -1,0 +1,47 @@
+vid2text - quick start
+======================
+
+vid2text turns a screen recording of someone scrolling through a document
+into clean page images, a searchable PDF and a rebuilt, typeset PDF.
+It is one program: no Python or other runtime is needed.
+
+1. Get the two helper programs
+   vid2text uses ffmpeg (reads the video) and Tesseract (reads the text).
+   Either install them normally, or copy them into the "tools" folder
+   next to vid2text - see tools/README.txt.
+
+   Windows : ffmpeg "essentials" build (gyan.dev) and the Tesseract
+             installer from UB-Mannheim (github.com/UB-Mannheim/tesseract)
+   macOS   : brew install ffmpeg tesseract
+   Linux   : sudo apt install ffmpeg tesseract-ocr
+
+2. Check that everything is found
+     vid2text doctor
+
+3. (Optional, recommended) download the higher-accuracy English model
+     vid2text models
+   It is saved in the "models" folder next to vid2text.
+
+4. Run it
+     vid2text run recording.mp4 -small -best
+
+   Windows: you can also drag a video file onto "drop-video-here.bat".
+   macOS: the first time, right-click vid2text > Open (or run
+   "xattr -d com.apple.quarantine vid2text") because it is not notarised.
+
+   Results go to runs/<video name>/:
+     output/   <name>.pdf (searchable), <name>-small.pdf,
+               <name>-rebuilt.pdf (typeset), text files
+     5-corrections/proof/   proofreading sheets
+     qa/       thumbnails, close-ups, sharpness scores
+
+5. Fix recognition mistakes (optional)
+   Edit runs/<name>/5-corrections/page-NNNN.txt (instructions are inside),
+   then:
+     vid2text rebuild -run runs/<name>
+
+Long videos take several minutes. To run in the background:
+     vid2text run recording.mp4 -background
+     vid2text status -run runs/recording
+
+Full documentation: README.md

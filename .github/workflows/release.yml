@@ -1,0 +1,42 @@
+name: Release
+
+# Push a tag like v0.2.0 (or run this workflow by hand with a tag name)
+# to build the bundles for every system and publish them as a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and release (e.g. v0.2.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Build bundles
+        env:
+          VERSION: ${{ github.event.inputs.tag || github.ref_name }}
+        run: ./scripts/package.sh
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt \
+              --title "vid2text $TAG" --notes-file packaging/RELEASE_NOTES.md --target "$GITHUB_SHA"
+          fi

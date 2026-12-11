@@ -24,8 +24,10 @@ filters and text renderer are part of the program; the fonts are embedded.
 
 ## Install
 
-1. Download or build the executable for your system (`scripts/build.sh`
-   writes `dist/vid2text-<os>-<arch>`).
+1. Download the bundle for your system from the
+   [Releases page](https://github.com/demonztarz/vid-to-text/releases) and
+   unpack it (or build it yourself, see *Building*). Each bundle holds the
+   program, `QUICKSTART.txt`, and empty `tools` and `models` folders.
 2. Make `ffmpeg`, `ffprobe` and `tesseract` available, either:
    * installed normally on `PATH` (Linux: `apt install ffmpeg tesseract-ocr`;
      macOS: `brew install ffmpeg tesseract`; Windows: the ffmpeg "essentials"
@@ -158,9 +160,14 @@ the finished PDFs.
 
 ```
 go build -o vid2text ./cmd/vid2text     # this system
-scripts/build.sh                         # all systems, into dist/
+scripts/build.sh                         # bare executables for all systems, into dist/
+VERSION=v0.2.0 scripts/package.sh        # release bundles (zip / tar.gz) for all systems
 go test ./...
 ```
+
+Releases are built by GitHub Actions: pushing a tag such as `v0.2.0` runs
+`.github/workflows/release.yml`, which tests, packages and publishes the
+bundles. Every push is tested by `.github/workflows/ci.yml`.
 
 `cmd/mktestvideo` generates a synthetic scrolling-book video for testing
 (`go run ./cmd/mktestvideo -o test.mp4 -w 1920 -h 1080 -display 1150`).
