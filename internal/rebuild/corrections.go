@@ -19,6 +19,7 @@ const CorrectionHelp = `# Corrections for page %d. Line numbers are the ones on 
 #   12 bold | 12 italic | 12 regular
 #   12 delete                     drop line 12
 #   12 image                      keep line 12 as a picture from the scan
+#   12 text                       typeset line 12 even if it looks like decorative lettering
 #   12 split                      split line 12 at its widest word gap (two columns)
 #   12 split 1240                 split line 12 at x = 1240 pixels; parts become 12a and 12b
 #   12 dropcap                    the first letter of line 12 is a decorative initial
@@ -31,7 +32,7 @@ const CorrectionHelp = `# Corrections for page %d. Line numbers are the ones on 
 type Command struct {
 	LineNo int
 	ID     string
-	Op     string // replace, style, delete, image, split, dropcap, bold, italic, regular, add, picture, nopicture
+	Op     string // replace, style, delete, image, text, split, dropcap, bold, italic, regular, add, picture, nopicture
 	Arg    string
 	Box    [4]int
 	X      int
@@ -131,7 +132,7 @@ func parseCommand(line string) (Command, error) {
 			return c, fmt.Errorf("style needs one of: body heading sidenote toc pagenum header footer caption")
 		}
 		c.Arg = strings.ToLower(f[2])
-	case "delete", "image", "dropcap", "bold", "italic", "regular":
+	case "delete", "image", "text", "dropcap", "bold", "italic", "regular":
 	case "split":
 		if len(f) > 2 {
 			x, err := strconv.Atoi(f[2])
@@ -204,6 +205,8 @@ func (m *Model) Apply(cmds []Command) []string {
 			l.Deleted = true
 		case "image":
 			l.AsImage = true
+		case "text":
+			l.AsImage = false
 		case "dropcap":
 			l.DropCap = true
 		case "bold":

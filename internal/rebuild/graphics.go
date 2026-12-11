@@ -140,6 +140,9 @@ func (m *Model) FindGraphics(page *img.Img) {
 		r := [4]int{b[0] * bs, b[1] * bs, min(W, b[2]*bs), min(H, b[3]*bs)}
 		if r[2]-r[0] >= minSide && r[3]-r[1] >= minSide && len(q) >= 6 {
 			m.Figures = append(m.Figures, r)
+			if m.leaderDots(ink, excluded, r) {
+				m.leaders = append(m.leaders, r)
+			}
 		}
 	}
 	for _, p := range m.Photos {
@@ -185,6 +188,72 @@ func (m *Model) FindGraphics(page *img.Img) {
 		}
 	}
 	m.Rules = keep
+}
+
+// leaderDots reports whether much of the leftover ink in r is rows of
+// small dots at one height: the dot leaders of a contents page, which are
+// not a drawing. (A curve broken into bits drifts up or down instead.)
+func (m *Model) leaderDots(ink, excluded []bool, r [4]int) bool {
+	W := m.W
+	dotMax := max(9, m.DPI*m.DPI/2500) // a dot is under about 1/50 inch square
+	seen := make(map[int]bool)
+	rows := map[int][]int{} // dot sizes by centre height (3-pixel bands)
+	total := 0
+	var stack []int
+	for y := r[1]; y < r[3]; y++ {
+		for x := r[0]; x < r[2]; x++ {
+			i := y*W + x
+			if !ink[i] || excluded[i] || seen[i] {
+				continue
+			}
+			n, sy := 0, 0
+			stack = append(stack[:0], i)
+			seen[i] = true
+			for len(stack) > 0 && n <= dotMax {
+				p := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				n++
+				sy += p / W
+				px, py := p%W, p/W
+				for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+					xx, yy := px+d[0], py+d[1]
+					if xx < r[0] || yy < r[1] || xx >= r[2] || yy >= r[3] {
+						continue
+					}
+					k := yy*W + xx
+					if ink[k] && !excluded[k] && !seen[k] {
+						seen[k] = true
+						stack = append(stack, k)
+					}
+				}
+			}
+			if n <= dotMax && len(stack) == 0 {
+				band := sy / n / 3
+				rows[band] = append(rows[band], n)
+			}
+		}
+	}
+	for y := r[1]; y < r[3]; y++ {
+		for x := r[0]; x < r[2]; x++ {
+			if ink[y*W+x] && !excluded[y*W+x] {
+				total++
+			}
+		}
+	}
+	leaders := 0
+	for band, ns := range rows {
+		// a dot's centre may fall in the next band
+		k := len(ns) + len(rows[band+1])
+		if len(ns) >= 8 && k >= 8 {
+			for _, n := range ns {
+				leaders += n
+			}
+		}
+	}
+	if os.Getenv("VID2TEXT_DEBUG") != "" {
+		fmt.Fprintf(os.Stderr, "leaders? p%d %v ink %d leader dots %d\n", m.N, r, total, leaders)
+	}
+	return total > 0 && leaders*10 >= total*3
 }
 
 // groupRuns merges runs on adjacent rows/columns into rules.

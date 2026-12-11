@@ -75,7 +75,8 @@ type Model struct {
 	Photos   [][4]int // subset of figures that are photographs (JPEG)
 	Rules    []Rule
 	DropCaps [][4]int
-	Column   [2]int // main text column x0, x1
+	leaders  [][4]int // pictures that are mostly dot leaders (contents pages)
+	Column   [2]int   // main text column x0, x1
 	BodySize float64
 	bodyHS   float64 // typical width scale of body lines (0 = not computed)
 	// Sans sets the text in the Arial/Helvetica look-alike instead of the

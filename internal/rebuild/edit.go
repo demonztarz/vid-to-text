@@ -20,6 +20,7 @@ func (m *Model) Clone() *Model {
 	n.Photos = append([][4]int(nil), m.Photos...)
 	n.Rules = append([]Rule(nil), m.Rules...)
 	n.DropCaps = append([][4]int(nil), m.DropCaps...)
+	n.leaders = append([][4]int(nil), m.leaders...)
 	return &n
 }
 
@@ -151,6 +152,9 @@ func DiffCommands(base *Model, want []LineState) []string {
 		}
 		if w.Image && !l.AsImage {
 			out = append(out, w.ID+" image")
+		}
+		if !w.Image && l.AsImage {
+			out = append(out, w.ID+" text")
 		}
 		if w.DropCap && !l.DropCap {
 			out = append(out, w.ID+" dropcap")

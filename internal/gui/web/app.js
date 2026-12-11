@@ -678,7 +678,7 @@ async function viewEditor(id, n) {
         l === sel ? crop(l) : null,
         h("div", { class: "ctl" }, style,
           tog("bold", "B", "Bold"), tog("italic", "I", "Italic"),
-          tog("image", "Picture", "Keep this line as a picture from the scan (for handwriting, odd symbols…)"),
+          tog("image", "Picture", "Keep this line as a picture from the scan (handwriting, decorative lettering, odd symbols…). Decorative lettering is ticked automatically; untick to set it in type."),
           tog("dropcap", "Drop cap", "The first letter is a large decorative initial"),
           tog("deleted", "Delete", "Leave this line out of the rebuilt page (Alt+D)"),
           l.auto_text && l.text !== l.auto_text ? h("button", { class: "tog", title: "Undo text changes", onclick: () => { l.text = l.auto_text; txt.value = l.text; touch(); } }, "↺") : null),

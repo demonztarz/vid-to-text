@@ -187,6 +187,15 @@ forces one; the app has the same choice under Settings). Headings are bold;
 numbered section titles ("8.1 Purpose ...") and lines set clearly larger
 than the body are recognised as headings. The fonts are embedded in the PDF. Photos and drawings
 are kept as images; straight rules are redrawn as sharp vector lines.
+Decorative lettering is kept as a picture from the scan rather than typeset:
+each line is set on its own in the available faces and laid over the scan,
+and lines whose letter shapes no face matches (outlined, script, pixel,
+warped or curved text, very condensed or extended titles) or that are
+printed in colour stay as they were. Short labels around a drawing, such as
+words around a circle or globe, become part of the drawing. Their words are
+still in the PDF as invisible text, so they can be searched and copied.
+`12 text` in a correction file (or unticking Picture in the editor) sets
+such a line in type after all.
 Repeated headers and footers are made consistent across pages (odd and even
 pages separately) and page numbers are fitted to the page sequence.
 Every rebuilt page is laid over its original (`6-rebuilt/page-N-overlay.png`:

@@ -315,16 +315,46 @@ func (m *Model) WritePDF(w *pdf.Writer, page *img.Img) error {
 	for _, r := range m.Rules {
 		p.Line(r.X0*k, ph-r.Y0*k, r.X1*k, ph-r.Y1*k, math.Max(0.25, r.Width*k), 0)
 	}
+	// lines kept as pictures still carry their words, invisibly, so that
+	// they can be searched and copied
 	for _, l := range m.Live() {
-		if l.AsImage {
-			continue
-		}
 		for _, r := range m.Runs(l) {
-			p.Text(r.Face, r.Size*k, r.X*k, ph-r.Y*k, r.HS, r.Enc, false, 0)
+			p.Text(r.Face, r.Size*k, r.X*k, ph-r.Y*k, r.HS, r.Enc, l.AsImage, 0)
 		}
 	}
 	p.Finish()
 	return nil
+}
+
+// inkF1 scores how well two ink masks agree: the F1 of ink pixels that
+// have ink in the other mask within tol pixels (1 = identical).
+func inkF1(om, rm []bool, W, H, tol int) float64 {
+	od := dilateMask(om, W, H, tol)
+	rd := dilateMask(rm, W, H, tol)
+	var oN, rN, oHit, rHit int
+	for i := range om {
+		if om[i] {
+			oN++
+			if rd[i] {
+				oHit++
+			}
+		}
+		if rm[i] {
+			rN++
+			if od[i] {
+				rHit++
+			}
+		}
+	}
+	if oN+rN == 0 {
+		return 1
+	}
+	rec := float64(oHit) / math.Max(1, float64(oN))
+	prec := float64(rHit) / math.Max(1, float64(rN))
+	if rec+prec == 0 {
+		return 0
+	}
+	return 2 * rec * prec / (rec + prec)
 }
 
 // dilate a boolean mask by radius r (square), via an integral image.
@@ -359,36 +389,7 @@ func Check(orig, rebuilt *img.Img) (*img.Img, float64) {
 	if rebuilt.W != W || rebuilt.H != H {
 		rebuilt = rebuilt.Resize(W, H)
 	}
-	om := inkMask(orig, 128)
-	rm := inkMask(rebuilt, 128)
-	tol := max(2, W/600)
-	od := dilateMask(om, W, H, tol)
-	rd := dilateMask(rm, W, H, tol)
-	var oN, rN, oHit, rHit int
-	for i := range om {
-		if om[i] {
-			oN++
-			if rd[i] {
-				oHit++
-			}
-		}
-		if rm[i] {
-			rN++
-			if od[i] {
-				rHit++
-			}
-		}
-	}
-	score := 1.0
-	if oN+rN > 0 {
-		rec := float64(oHit) / math.Max(1, float64(oN))
-		prec := float64(rHit) / math.Max(1, float64(rN))
-		if rec+prec > 0 {
-			score = 2 * rec * prec / (rec + prec)
-		} else {
-			score = 0
-		}
-	}
+	score := inkF1(inkMask(orig, 128), inkMask(rebuilt, 128), W, H, max(2, W/600))
 	ov := img.New(W, H, 3)
 	for y := 0; y < H; y++ {
 		for x := 0; x < W; x++ {

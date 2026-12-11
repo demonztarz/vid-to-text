@@ -344,6 +344,7 @@ func (r *Run) AutoModels() ([]*rebuild.Model, []string, error) {
 	}
 	models := make([]*rebuild.Model, len(lays))
 	errs := make([]error, len(lays))
+	pageNotes := make([][]string, len(lays))
 	img.ParallelFor(len(lays), func(i int) {
 		lay := lays[i]
 		m := rebuild.FromLayout(lay.Page, lay, lay.Photo, r.Cfg.DPI)
@@ -354,6 +355,7 @@ func (r *Run) AutoModels() ([]*rebuild.Model, []string, error) {
 		}
 		m.FindGraphics(page)
 		m.DetectBold(page)
+		pageNotes[i] = m.DetectStylised(page)
 		models[i] = m
 	})
 	for _, e := range errs {
@@ -361,7 +363,11 @@ func (r *Run) AutoModels() ([]*rebuild.Model, []string, error) {
 			return nil, nil, e
 		}
 	}
-	notes := rebuild.FixRunningHeads(models)
+	var notes []string
+	for _, n := range pageNotes {
+		notes = append(notes, n...)
+	}
+	notes = append(notes, rebuild.FixRunningHeads(models)...)
 	os.MkdirAll(r.Path(DirCorrections), 0o755)
 	for _, m := range models {
 		if err := rebuild.EnsureTemplate(r.CorrectionPath(m.N), m.N); err != nil {
