@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/demonztarz/vid-to-text/internal/img"
 	"github.com/demonztarz/vid-to-text/internal/tools"
@@ -123,6 +124,54 @@ type Reader struct {
 	buf     []byte
 	Index   int // index of the frame most recently returned
 	step    int
+	errOut  *tailBuffer
+}
+
+// tailBuffer keeps the last few KB of ffmpeg's messages.
+type tailBuffer struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	t.b = append(t.b, p...)
+	if len(t.b) > 4000 {
+		t.b = t.b[len(t.b)-4000:]
+	}
+	t.mu.Unlock()
+	return len(p), nil
+}
+
+// Messages returns what ffmpeg reported on its error output, if anything.
+func (rd *Reader) Messages() string {
+	if rd.errOut == nil {
+		return ""
+	}
+	rd.errOut.mu.Lock()
+	defer rd.errOut.mu.Unlock()
+	return strings.TrimSpace(string(rd.errOut.b))
+}
+
+var (
+	fpsModeOnce sync.Once
+	fpsModeArgs []string
+)
+
+// passthroughArgs keeps every decoded frame (no duplicates or drops).
+// ffmpeg 5.1 added -fps_mode and newer versions removed -vsync, so the
+// right spelling is found once by asking ffmpeg.
+func passthroughArgs(ctx context.Context) []string {
+	fpsModeOnce.Do(func() {
+		_, err := tools.Run(ctx, "ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.1",
+			"-fps_mode", "passthrough", "-frames:v", "1", "-f", "null", "-")
+		if err == nil {
+			fpsModeArgs = []string{"-fps_mode", "passthrough"}
+		} else {
+			fpsModeArgs = []string{"-vsync", "passthrough"}
+		}
+	})
+	return fpsModeArgs
 }
 
 // Open starts decoding. color=true gives RGB frames, otherwise gray.
@@ -151,8 +200,10 @@ func Open(ctx context.Context, path string, color bool, step int) (*Reader, erro
 	if err != nil {
 		return nil, err
 	}
-	cmd, err := tools.Command(ctx, "ffmpeg", "-v", "error", "-nostdin", "-i", path,
-		"-map", "0:v:0", "-vsync", "passthrough", "-f", "rawvideo", "-pix_fmt", pf, "-")
+	args := []string{"-v", "error", "-nostdin", "-i", path, "-map", "0:v:0"}
+	args = append(args, passthroughArgs(ctx)...)
+	args = append(args, "-f", "rawvideo", "-pix_fmt", pf, "-")
+	cmd, err := tools.Command(ctx, "ffmpeg", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +211,13 @@ func Open(ctx context.Context, path string, color bool, step int) (*Reader, erro
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stderr = os.Stderr
+	tail := &tailBuffer{}
+	cmd.Stderr = tail
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	return &Reader{W: inf.Width, H: inf.Height, C: c, cmd: cmd, r: bufio.NewReaderSize(out, 1<<22),
-		buf: make([]byte, inf.Width*inf.Height*c), Index: -1, step: step}, nil
+		buf: make([]byte, inf.Width*inf.Height*c), Index: -1, step: step, errOut: tail}, nil
 }
 
 // Next returns the next frame, or io.EOF.

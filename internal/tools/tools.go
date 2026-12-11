@@ -90,6 +90,7 @@ func Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, p, args...)
+	NoWindow(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -109,5 +110,7 @@ func Command(ctx context.Context, name string, args ...string) (*exec.Cmd, error
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, p, args...), nil
+	cmd := exec.CommandContext(ctx, p, args...)
+	NoWindow(cmd)
+	return cmd, nil
 }

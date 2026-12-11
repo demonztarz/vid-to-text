@@ -15,8 +15,17 @@ for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 
 	dir="dist/$name"
 	echo "building $name"
 	mkdir -p "$dir/tools" "$dir/models" "$dir/licenses"
-	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-		-ldflags "-s -w -X main.version=$VERSION" -o "$dir/vid2text$ext" ./cmd/vid2text
+	if [ "$os" = windows ]; then
+		# vid2text.exe opens the app with no console window;
+		# vid2text-cli.exe is the same program for use in a terminal
+		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+			-ldflags "-s -w -H=windowsgui -X main.version=$VERSION" -o "$dir/vid2text.exe" ./cmd/vid2text
+		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+			-ldflags "-s -w -X main.version=$VERSION" -o "$dir/vid2text-cli.exe" ./cmd/vid2text
+	else
+		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+			-ldflags "-s -w -X main.version=$VERSION" -o "$dir/vid2text" ./cmd/vid2text
+	fi
 	cp README.md "$dir/"
 	cp packaging/tools-README.txt "$dir/tools/README.txt"
 	cp packaging/models-README.txt "$dir/models/README.txt"

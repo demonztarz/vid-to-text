@@ -6,10 +6,11 @@ into clean page images, a searchable PDF and a rebuilt, typeset PDF.
 It is one program: no Python or other runtime is needed.
 
 1. Open the app
-   Windows : double-click vid2text.exe. A small black window opens (keep it
-             open; it closes by itself when you close the app) and the app
-             opens in its own window. You can also drag a video onto
-             vid2text.exe.
+   Windows : double-click vid2text.exe; the app opens in its own window.
+             It stops by itself when you close the window (after any
+             running job finishes). You can also drag a video onto
+             vid2text.exe. Opening it again while it runs brings up the
+             same app.
    macOS   : the first time, right-click vid2text > Open (it is not
              notarised), or run: xattr -d com.apple.quarantine vid2text
    Linux   : run ./vid2text
@@ -45,5 +46,6 @@ Command line
      vid2text run recording.mp4 -small -best
      vid2text doctor
      vid2text help
+   On Windows use vid2text-cli.exe in a terminal (it prints as it goes).
 
 Full documentation: README.md

@@ -75,6 +75,8 @@ function missingTools() {
 // ---------- app frame ----------
 setInterval(() => fetch("/api/ping", { headers: { "X-V2T": "1" } }).catch(() => {}), 5000);
 fetch("/api/ping", { headers: { "X-V2T": "1" } });
+// tell the program when the window closes, so it can quit (a reload pings again)
+window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
 
 async function refreshInfo() {
   try { info = await api("info"); } catch (e) { return; }

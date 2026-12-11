@@ -328,6 +328,9 @@ func Run(ctx context.Context, path, dir string, o Options) (*Track, error) {
 		return nil, err
 	}
 	if len(tr.Frames) == 0 {
+		if msg := rd.Messages(); msg != "" {
+			return nil, fmt.Errorf("no frames decoded from %s; ffmpeg said: %s", path, msg)
+		}
 		return nil, fmt.Errorf("no frames decoded from %s", path)
 	}
 	buildProfile(tr, profiles)

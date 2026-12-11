@@ -65,6 +65,7 @@ func SetupHelpers(ctx context.Context, log func(string, ...any)) error {
 		}
 		log("Running: brew install %s (this can take several minutes)", strings.Join(pkgs, " "))
 		cmd := exec.CommandContext(ctx, brew, append([]string{"install"}, pkgs...)...)
+		hideWindow(cmd)
 		cmd.Stdout = logWriter{log}
 		cmd.Stderr = logWriter{log}
 		if err := cmd.Run(); err != nil {

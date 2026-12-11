@@ -55,8 +55,10 @@ filters and text renderer are part of the program; the fonts are embedded.
 Double-click `vid2text` (or run it with no arguments). It starts a small
 server on `127.0.0.1` only and opens it in an app window of Microsoft Edge
 or Google Chrome (or your default browser if neither is installed). The
-console window that comes with it closes by itself a few minutes after the
-app window is closed, unless a job is still running. Dragging a video onto
+program stops by itself when the app window is closed, once any running
+job has finished; opening it again while it runs shows the same app. On
+Windows, `vid2text.exe` has no console window; `vid2text-cli.exe` is the
+same program built for use in a terminal. Dragging a video onto
 `vid2text` opens the app with that video ready to start.
 
 * **Projects**: choose or drag in a video, pick options, press Start. Each

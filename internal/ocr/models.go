@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"fmt"
+	"github.com/demonztarz/vid-to-text/internal/tools"
 	"io"
 	"net/http"
 	"os"
@@ -107,6 +108,7 @@ func gitFetch(ctx context.Context, repo, file, dst string) error {
 	run := func(args ...string) error {
 		cmd := exec.CommandContext(ctx, git, args...)
 		cmd.Dir = tmp
+		tools.NoWindow(cmd)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("git %v: %v: %s", args, err, out)

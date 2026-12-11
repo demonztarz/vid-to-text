@@ -19,3 +19,7 @@ func processAlive(pid int) bool {
 }
 
 func pauseIfOwnConsole() {}
+
+func attachConsole(cli bool) {}
+
+func showError(msg string) {}

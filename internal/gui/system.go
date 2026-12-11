@@ -3,6 +3,7 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"github.com/demonztarz/vid-to-text/internal/tools"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,6 +65,9 @@ func OpenPath(p string) error {
 
 // OpenAppWindow opens url in a browser "app" window (no address bar) when
 // Edge or Chrome is available, otherwise in the default browser.
+// hideWindow keeps helper consoles (PowerShell) out of sight.
+var hideWindow = tools.NoWindow
+
 func OpenAppWindow(url string) error {
 	var cands []string
 	switch runtime.GOOS {

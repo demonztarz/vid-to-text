@@ -7,5 +7,5 @@ if "%~1"=="" (
   exit /b 1
 )
 cd /d "%~dp1"
-"%~dp0vid2text.exe" run "%~1" -small -best
+"%~dp0vid2text-cli.exe" run "%~1" -small -best
 pause

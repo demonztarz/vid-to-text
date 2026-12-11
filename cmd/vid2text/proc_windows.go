@@ -52,3 +52,40 @@ func pauseIfOwnConsole() {
 		bufio.NewReader(os.Stdin).ReadString('\n')
 	}
 }
+
+var (
+	kernel32   = syscall.NewLazyDLL("kernel32.dll")
+	hasConsole = true
+)
+
+// attachConsole is for the windowless build (vid2text.exe): when it is
+// used as a command-line tool from a terminal, print to that terminal.
+func attachConsole(cli bool) {
+	if w, _, _ := kernel32.NewProc("GetConsoleWindow").Call(); w != 0 {
+		return // console build, or already has one
+	}
+	hasConsole = false
+	if !cli {
+		return
+	}
+	const attachParent = ^uintptr(0) // ATTACH_PARENT_PROCESS
+	if ok, _, _ := kernel32.NewProc("AttachConsole").Call(attachParent); ok == 0 {
+		return
+	}
+	if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {
+		os.Stdout, os.Stderr = f, f
+		hasConsole = true
+	}
+}
+
+// showError reports an error where the person can see it.
+func showError(msg string) {
+	if hasConsole {
+		return
+	}
+	user32 := syscall.NewLazyDLL("user32.dll")
+	text, _ := syscall.UTF16PtrFromString(msg)
+	title, _ := syscall.UTF16PtrFromString("vid2text")
+	const mbIconError = 0x10
+	user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), mbIconError)
+}

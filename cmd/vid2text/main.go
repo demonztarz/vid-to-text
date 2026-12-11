@@ -52,6 +52,7 @@ Options for run (also accepted by the stage commands, and saved in run.json):
 `
 
 func main() {
+	attachConsole(len(os.Args) >= 2 && commands[os.Args[1]] && os.Args[1] != "app" && os.Args[1] != "gui")
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	if len(os.Args) < 2 {
@@ -100,6 +101,7 @@ var commands = map[string]bool{"app": true, "gui": true, "run": true, "frames": 
 func exitOn(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+		showError("vid2text could not continue:\n\n" + err.Error())
 		pauseIfOwnConsole()
 		os.Exit(1)
 	}

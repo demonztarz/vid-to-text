@@ -66,6 +66,7 @@ type server struct {
 	mu       sync.Mutex
 	jobs     map[string]*job // by run id
 	lastPing time.Time
+	byeAt    time.Time // when the window said it was closing
 	cache    map[string]*modelCache
 	syslog   []string // messages from setup and downloads
 }
@@ -119,6 +120,16 @@ func Serve(ctx context.Context, opt Options) error {
 	if err := os.MkdirAll(opt.RunsDir, 0o755); err != nil {
 		return err
 	}
+	// already open? then just show its window
+	lock := filepath.Join(opt.RunsDir, ".app.json")
+	if !opt.NoBrowser {
+		if url, ok := runningInstance(lock); ok {
+			if opt.StartVideo != "" {
+				url += "#/new/" + neturl.PathEscape(opt.StartVideo)
+			}
+			return OpenAppWindow(url)
+		}
+	}
 	tb := make([]byte, 16)
 	rand.Read(tb)
 	s := &server{opt: opt, token: hex.EncodeToString(tb), jobs: map[string]*job{}, lastPing: time.Now(), cache: map[string]*modelCache{}}
@@ -127,6 +138,10 @@ func Serve(ctx context.Context, opt Options) error {
 		return err
 	}
 	url := fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), s.token)
+	if b, err := json.Marshal(map[string]string{"url": url, "token": s.token}); err == nil {
+		os.WriteFile(lock, b, 0o600)
+		defer os.Remove(lock)
+	}
 	if opt.StartVideo != "" {
 		url += "#/new/" + neturl.PathEscape(opt.StartVideo)
 	}
@@ -136,7 +151,7 @@ func Serve(ctx context.Context, opt Options) error {
 	mux.Handle("/", noCache(static))
 	mux.HandleFunc("/api/", s.api)
 	srv := &http.Server{Handler: s.guard(mux), ReadHeaderTimeout: 10 * time.Second}
-	fmt.Printf("vid2text %s is running at:\n  %s\nProjects are kept in %s\nKeep this window open while you use the app; close it (or press Ctrl+C) to quit.\n", opt.Version, url, opt.RunsDir)
+	fmt.Printf("vid2text %s is running at:\n  %s\nProjects are kept in %s\nIt stops when the app window is closed (or press Ctrl+C).\n", opt.Version, url, opt.RunsDir)
 	if !opt.NoBrowser {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
@@ -165,7 +180,7 @@ func Serve(ctx context.Context, opt Options) error {
 }
 
 func (s *server) idleWatch(ctx context.Context, stop func()) {
-	t := time.NewTicker(10 * time.Second)
+	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {
 		select {
@@ -173,7 +188,9 @@ func (s *server) idleWatch(ctx context.Context, stop func()) {
 			return
 		case <-t.C:
 			s.mu.Lock()
-			idle := time.Since(s.lastPing) > s.opt.IdleExit && len(s.running()) == 0
+			gone := time.Since(s.lastPing) > s.opt.IdleExit ||
+				(s.byeAt.After(s.lastPing) && time.Since(s.byeAt) > 4*time.Second)
+			idle := gone && len(s.running()) == 0
 			s.mu.Unlock()
 			if idle {
 				fmt.Println("The app window was closed; stopping.")
@@ -210,12 +227,36 @@ func (s *server) guard(h http.Handler) http.Handler {
 			http.Error(w, "Open vid2text from the address shown in its window.", http.StatusForbidden)
 			return
 		}
-		if r.Method != "GET" && r.Header.Get("X-V2T") != "1" {
+		// the closing window's beacon cannot set headers; it only asks to quit
+		if r.Method != "GET" && r.Header.Get("X-V2T") != "1" && r.URL.Path != "/api/bye" {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// runningInstance returns the address of an app that is already running
+// for the same projects folder.
+func runningInstance(lock string) (string, bool) {
+	b, err := os.ReadFile(lock)
+	if err != nil {
+		return "", false
+	}
+	var li struct{ URL, Token string }
+	if json.Unmarshal(b, &li) != nil || li.URL == "" {
+		return "", false
+	}
+	base := strings.SplitN(li.URL, "/?", 2)[0]
+	req, _ := http.NewRequest("GET", base+"/api/ping", nil)
+	req.AddCookie(&http.Cookie{Name: "v2t", Value: li.Token})
+	c := http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Do(req)
+	if err != nil {
+		return "", false
+	}
+	resp.Body.Close()
+	return li.URL, resp.StatusCode == 200
 }
 
 // ---------- helpers ----------
@@ -286,6 +327,11 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		s.lastPing = time.Now()
 		s.mu.Unlock()
 		writeJSON(w, map[string]bool{"ok": true})
+	case p[0] == "bye":
+		s.mu.Lock()
+		s.byeAt = time.Now()
+		s.mu.Unlock()
+		w.WriteHeader(204)
 	case p[0] == "info":
 		s.info(w)
 	case p[0] == "pick-video":
