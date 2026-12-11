@@ -32,6 +32,14 @@ type Info struct {
 	Photos   [][4]int `json:"photos"` // picture regions in the cleaned page
 	Darkened int      `json:"darkened_lines"`
 	Color    bool     `json:"color"`
+	// OCRScale is the size of the page-N-ocr.png image relative to the
+	// cleaned page (0 = no separate image for text recognition).
+	OCRScale float64 `json:"ocr_scale,omitempty"`
+}
+
+// OCRPath is the image used for text recognition, next to a cleaned page.
+func OCRPath(png string) string {
+	return png[:len(png)-len(filepath.Ext(png))] + "-ocr.png"
 }
 
 // PaperSize returns the pixel size of a paper at dpi.
@@ -644,6 +652,16 @@ func Page(src, dst string, o Options) (Info, error) {
 		info.Darkened = DarkenLines(out, isPhoto)
 	}
 	info.Paper, info.DPI, info.W, info.H = paper, o.DPI, pw, ph
+
+	if s > 1.3 {
+		q, err := writeOCRImage(m, OCRPath(dst), s, w, h, pw, ph, ox, oy)
+		if err != nil {
+			return info, err
+		}
+		info.OCRScale = q
+	} else {
+		os.Remove(OCRPath(dst))
+	}
 	if err := out.Save(dst); err != nil {
 		return info, err
 	}
@@ -668,4 +686,33 @@ func LoadInfo(png string) (Info, error) {
 // Describe formats an Info for logs.
 func (in Info) Describe() string {
 	return fmt.Sprintf("%s %dx%d, %d picture regions, %d lines darkened", in.Paper, in.W, in.H, len(in.Photos), in.Darkened)
+}
+
+// sample returns up to n evenly spaced values of p, as float64.
+func sample(p []float32, n int) []float64 {
+	step := max(1, len(p)/n)
+	out := make([]float64, 0, len(p)/step+1)
+	for i := 0; i < len(p); i += step {
+		out = append(out, float64(p[i]))
+	}
+	return out
+}
+
+// writeOCRImage writes the copy of a page used for text recognition when
+// the page was enlarged a lot (low-resolution video). Recognition does
+// better on an image that is not sharpened, levelled or enlarged beyond
+// the source, so this has the same crop and place on the page as the
+// cleaned page but the source's own resolution. It returns its scale
+// relative to the cleaned page.
+func writeOCRImage(m *img.Img, path string, s float64, w, h, pw, ph, ox, oy int) (float64, error) {
+	q := math.Min(1, 1/s)
+	g := m
+	if g.C == 3 {
+		g = g.Gray()
+	}
+	sz := func(v int) int { return max(1, int(math.Round(float64(v)*q))) }
+	paper := float32(img.Percentile(sample(g.Pix, 20000), 0.9))
+	out := img.NewFilled(sz(pw), sz(ph), 1, paper)
+	out.Paste(g.Resize(sz(w), sz(h)), int(math.Round(float64(ox)*q)), int(math.Round(float64(oy)*q)))
+	return q, out.Save(path)
 }

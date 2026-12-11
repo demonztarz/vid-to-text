@@ -48,6 +48,7 @@ type Track struct {
 	Profile  []float32 `json:"-"` // row brightness of the strip (index = row - StripY0)
 	Pages    []Page    `json:"pages"`
 	GapLevel float64   `json:"gap_level"`
+	Pitch    float64   `json:"page_pitch"` // regular spacing of pages on the strip, 0 if unknown
 }
 
 // Options controls the frames stage.
@@ -75,7 +76,7 @@ func (o *Options) defaults() {
 		o.MinMove = 0.2
 	}
 	if o.MinGap == 0 {
-		o.MinGap = 6
+		o.MinGap = 3
 	}
 	if o.Log == nil {
 		o.Log = func(string, ...any) {}
@@ -401,74 +402,6 @@ func buildProfile(tr *Track, profiles map[int][]float32) {
 		tr.Profile[i] = v[len(v)/2]
 		last = tr.Profile[i]
 	}
-}
-
-// findPages splits the strip at dark gaps.
-func findPages(tr *Track, o Options) {
-	n := len(tr.Profile)
-	vs := make([]float64, n)
-	for i, v := range tr.Profile {
-		vs[i] = float64(v)
-	}
-	thr := img.OtsuSlice(vs)
-	lo := img.Percentile(vs, 0.02)
-	hi := img.Percentile(vs, 0.9)
-	// gaps must be clearly darker than paper
-	if hi-lo < 40 {
-		thr = -1 // no contrast: no gaps
-	} else {
-		thr = math.Min(thr, lo+0.45*(hi-lo))
-	}
-	tr.GapLevel = thr
-	minPage := o.MinPage
-	if minPage == 0 {
-		minPage = tr.H / 3
-	}
-	var pages []Page
-	inGap := true
-	start := 0
-	gapStart := 0
-	for i := 0; i <= n; i++ {
-		dark := i == n || vs[i] < thr
-		if dark && !inGap {
-			gapStart = i
-			// check gap length
-			j := i
-			for j < n && vs[j] < thr {
-				j++
-			}
-			if j-i >= o.MinGap || i == n {
-				if gapStart-start >= minPage {
-					pages = append(pages, Page{Y0: start, Y1: gapStart})
-				}
-				inGap = true
-			}
-		} else if !dark && inGap {
-			start = i
-			inGap = false
-		}
-	}
-	if len(pages) == 0 {
-		pages = []Page{{Y0: 0, Y1: n}}
-	}
-	// split over-tall pages when a page height is given
-	if o.PageHeight > 0 {
-		var out []Page
-		for _, p := range pages {
-			for y := p.Y0; y < p.Y1; y += o.PageHeight {
-				out = append(out, Page{Y0: y, Y1: min(p.Y1, y+o.PageHeight)})
-			}
-		}
-		pages = out
-	}
-	// add a margin of the surrounding gap so cropping can see the edges
-	for i := range pages {
-		m := 24
-		pages[i].Y0 = max(0, pages[i].Y0-m) + tr.StripY0
-		pages[i].Y1 = min(n, pages[i].Y1+m) + tr.StripY0
-		pages[i].N = i + 1
-	}
-	tr.Pages = pages
 }
 
 // Save writes track.json and profile.bin into dir.

@@ -168,9 +168,22 @@ func (r *Run) OCR(ctx context.Context) error {
 	err = r.forEach(ctx, DirOCR, files, func(_ int, f string) error {
 		n := PageNumber(f)
 		base := filepath.Join(dir, fmt.Sprintf("page-%04d", n))
-		lay, err := ocr.Recognize(ctx, f, base, r.ocrOptions())
+		opt := r.ocrOptions()
+		src := f
+		info, ierr := clean.LoadInfo(f)
+		if ierr == nil && info.OCRScale > 0 {
+			if _, err := os.Stat(clean.OCRPath(f)); err == nil {
+				src = clean.OCRPath(f)
+				opt.DPI = max(70, int(math.Round(float64(info.DPI)*info.OCRScale)))
+			}
+		}
+		lay, err := ocr.Recognize(ctx, src, base, opt)
 		if err != nil {
 			return err
+		}
+		if src != f {
+			lay.Scale(1 / info.OCRScale)
+			lay.Image, lay.W, lay.H = f, info.W, info.H
 		}
 		lay.Page = n
 		if info, err := clean.LoadInfo(f); err == nil {
@@ -182,7 +195,33 @@ func (r *Run) OCR(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if strings.Contains(r.Cfg.Lang, "eng") || r.Cfg.Lang == "" {
+		if err := r.spellFix(); err != nil {
+			return err
+		}
+	}
 	return r.markDone(DirOCR)
+}
+
+// spellFix undoes typical recognition mix-ups ("leam" -> "learn") using an
+// English word list and the document's own vocabulary.
+func (r *Run) spellFix() error {
+	lays, err := r.layouts()
+	if err != nil {
+		return err
+	}
+	n := ocr.CorrectAll(lays)
+	for _, lay := range lays {
+		base := r.Path(DirOCR, fmt.Sprintf("page-%04d", lay.Page))
+		if err := lay.Save(base + ".json"); err != nil {
+			return err
+		}
+		if err := os.WriteFile(base+".txt", []byte(lay.Text()), 0o644); err != nil {
+			return err
+		}
+	}
+	r.Logf("  spelling: corrected %d words with typical recognition mix-ups", n)
+	return nil
 }
 
 func (r *Run) layouts() ([]*ocr.Layout, error) {
@@ -245,6 +284,10 @@ func (r *Run) SearchablePDF(ctx context.Context) error {
 			pg := w.NewPage(pw, ph)
 			var im *pdf.Image
 			switch {
+			case !small && len(info.Photos) == 0 && !info.Color:
+				// text-only page: 16 grey levels and a clean white look the
+				// same but compress about ten times better
+				im, err = w.AddImage(posterize(page), pdf.Gray4, 0)
 			case !small:
 				im, err = w.AddImage(page, pdf.Lossless, 0)
 			case len(info.Photos) == 0 && !info.Color:
@@ -534,4 +577,19 @@ func (r *Run) All(ctx context.Context, from string) error {
 	r.SetStatus("all", 1, 1, "finished", "")
 	r.Logf("== finished. Results are in %s", r.Path(DirOutput))
 	return nil
+}
+
+// posterize reduces a grey text page to 16 levels with near-white made
+// pure white, which keeps the look of the text and compresses well.
+func posterize(m *img.Img) *img.Img {
+	out := m.Clone()
+	for i, v := range out.Pix {
+		switch {
+		case v >= 236:
+			out.Pix[i] = 255
+		default:
+			out.Pix[i] = float32(int(v+8)/17) * 17
+		}
+	}
+	return out
 }

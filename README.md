@@ -194,6 +194,24 @@ super-resolved, cleaned, rebuilt), `qa/sharpness.csv` per-page sharpness
 scores, and `qa/spot-*.png` renders of the first, middle and last page of
 the finished PDFs.
 
+## Text recognition details
+
+* For low-resolution recordings (where the page has to be enlarged a lot to
+  reach 300 dpi), the text is read from an unsharpened copy of the page at
+  the video's own resolution; sharpening helps the look of the page but
+  breaks thin strokes apart for Tesseract. The positions are mapped back,
+  so the hidden text still lines up with the cleaned page.
+* After recognition, words that are not English are checked against
+  typical recognition mix-ups ("leam" → "learn", "matenals" → "materials",
+  "wisual" → "visual"), using an English word list (SCOWL, American and
+  British spellings) and the document's own vocabulary. A word the
+  document uses repeatedly is only changed to a spelling the document also
+  uses, so names and acronyms are kept.
+* Pages are found from the gaps the viewer draws between them. When the
+  gaps are evenly spaced, that spacing is used to ignore false gaps (rules,
+  dark lines of text) and to split pages whose gap was not seen; nothing
+  is dropped.
+
 ## Building
 
 ```

@@ -30,6 +30,7 @@ for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 
 	cp packaging/tools-README.txt "$dir/tools/README.txt"
 	cp packaging/models-README.txt "$dir/models/README.txt"
 	cp internal/fonts/files/LICENSE-OFL.txt "$dir/licenses/Liberation-fonts-OFL.txt"
+	cp internal/ocr/dict/LICENSE-SCOWL.txt "$dir/licenses/SCOWL-word-list.txt"
 	[ -f LICENSE ] && cp LICENSE "$dir/licenses/vid2text-LICENSE.txt"
 	if [ "$os" = windows ]; then
 		sed 's/$/\r/' packaging/QUICKSTART.txt > "$dir/QUICKSTART.txt"

@@ -342,6 +342,8 @@ func cmdStage(ctx context.Context, stage string, args []string) error {
 			return err
 		}
 	}
+	// the later stages are now out of date: a following "run" redoes them
+	r.Invalidate(stage)
 	if err := steps[stage](ctx); err != nil {
 		r.SetStatus(stage, 0, 0, "failed", err.Error())
 		return err

@@ -92,6 +92,7 @@ const (
 	Lossless ImageMode = iota // Flate, 8-bit
 	JPEG                      // DCT
 	Bilevel                   // 1-bit Flate (smallest for pure text)
+	Gray4                     // 4-bit (16 grey levels) Flate, for text pages
 )
 
 // AddImage writes an image object.
@@ -126,6 +127,25 @@ func (w *Writer) AddImage(m *img.Img, mode ImageMode, quality int) (*Image, erro
 			}
 		}
 		w.stream(n, fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode", g.W, g.H), deflate(bits))
+	case Gray4:
+		g := m
+		if m.C != 1 {
+			g = m.Gray()
+		}
+		rowBytes := (g.W + 1) / 2
+		nib := make([]byte, rowBytes*g.H)
+		for y := 0; y < g.H; y++ {
+			for x := 0; x < g.W; x++ {
+				v := int(g.Pix[y*g.W+x]+8.5) / 17
+				v = max(0, min(15, v))
+				if x%2 == 0 {
+					nib[y*rowBytes+x/2] |= byte(v << 4)
+				} else {
+					nib[y*rowBytes+x/2] |= byte(v)
+				}
+			}
+		}
+		w.stream(n, fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 4 /Filter /FlateDecode", g.W, g.H), deflate(nib))
 	default:
 		w.stream(n, fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s /BitsPerComponent 8 /Filter /FlateDecode", m.W, m.H, cs), deflate(m.Bytes8()))
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -273,3 +274,24 @@ func BestAvailable(lang string) bool {
 
 // BestDir returns the directory holding the higher-accuracy models.
 func BestDir() string { return filepath.Join(ModelDir(), "best") }
+
+// Scale multiplies every position in the layout by k (used when the text
+// was read from a smaller copy of the page).
+func (l *Layout) Scale(k float64) {
+	sc := func(b *[4]int) {
+		for i := range b {
+			b[i] = int(math.Round(float64(b[i]) * k))
+		}
+	}
+	for i := range l.Lines {
+		ln := &l.Lines[i]
+		sc(&ln.Box)
+		ln.Baseline *= k
+		ln.XSize *= k
+		for j := range ln.Words {
+			sc(&ln.Words[j].Box)
+		}
+	}
+	l.W = int(math.Round(float64(l.W) * k))
+	l.H = int(math.Round(float64(l.H) * k))
+}
