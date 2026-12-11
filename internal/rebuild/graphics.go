@@ -1,6 +1,11 @@
 package rebuild
 
 import (
+	"fmt"
+	"os"
+	"strings"
+	"unicode"
+
 	"github.com/demonztarz/vid-to-text/internal/img"
 )
 
@@ -322,5 +327,68 @@ func (m *Model) PrepareDropCaps(page *img.Img) {
 			}
 		}
 		l.Box[0] = max(l.Box[0], best[2]+h/4)
+	}
+}
+
+// inkDensity is the share of dark pixels inside a line's word boxes,
+// which is higher for bold type.
+func inkDensity(page *img.Img, l *TLine) float64 {
+	var ink, area int
+	for _, w := range l.Words {
+		b := w.Box
+		for y := max(0, b[1]); y < min(page.H, b[3]); y++ {
+			for x := max(0, b[0]); x < min(page.W, b[2]); x++ {
+				area++
+				if page.Lum(x, y) < 140 {
+					ink++
+				}
+			}
+		}
+	}
+	if area == 0 {
+		return 0
+	}
+	return float64(ink) / float64(area)
+}
+
+// DetectBold marks lines set in bold type (much more ink than the page's
+// ordinary lines) and makes short, standalone bold lines headings, such
+// as numbered section titles set at almost the body size.
+func (m *Model) DetectBold(page *img.Img) {
+	dens := map[*TLine]float64{}
+	var body []float64
+	for _, l := range m.Lines {
+		if l.Deleted || len(l.Words) == 0 {
+			continue
+		}
+		d := inkDensity(page, l)
+		dens[l] = d
+		if l.Style == Body && len(l.Words) >= 5 {
+			body = append(body, d)
+		}
+	}
+	if len(body) < 3 {
+		return
+	}
+	ref := img.Median(body)
+	if os.Getenv("VID2TEXT_DEBUG") != "" {
+		for _, l := range m.Lines {
+			if d, ok := dens[l]; ok {
+				fmt.Fprintf(os.Stderr, "bold? p%d %s ink %.2f size %.2f %s %q\n", m.N, l.ID, d/ref, l.Size/m.BodySize, l.Style, l.Text)
+			}
+		}
+	}
+	// a short bold line that starts a block is a sub-heading
+	for i, l := range m.Lines {
+		d, ok := dens[l]
+		if !ok || l.Edited || l.Style != Body || d < 1.22*ref {
+			continue
+		}
+		t := strings.TrimSpace(l.Text)
+		r := []rune(t)
+		gapAbove := i == 0 || l.Box[1]-m.Lines[i-1].Box[3] > l.height()*6/10
+		if len(r) > 0 && unicode.IsUpper(r[0]) && len(l.Words) <= 8 && !endsSentence(t) && gapAbove {
+			l.Style = Heading
+		}
 	}
 }

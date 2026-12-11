@@ -153,6 +153,9 @@ func (rd *Reader) Messages() string {
 	return strings.TrimSpace(string(rd.errOut.b))
 }
 
+// Threads limits ffmpeg's decoding threads (0 = ffmpeg's choice).
+var Threads int
+
 var (
 	fpsModeOnce sync.Once
 	fpsModeArgs []string
@@ -200,7 +203,11 @@ func Open(ctx context.Context, path string, color bool, step int) (*Reader, erro
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-v", "error", "-nostdin", "-i", path, "-map", "0:v:0"}
+	args := []string{"-v", "error", "-nostdin"}
+	if Threads > 0 {
+		args = append(args, "-threads", strconv.Itoa(Threads))
+	}
+	args = append(args, "-i", path, "-map", "0:v:0")
 	args = append(args, passthroughArgs(ctx)...)
 	args = append(args, "-f", "rawvideo", "-pix_fmt", pf, "-")
 	cmd, err := tools.Command(ctx, "ffmpeg", args...)

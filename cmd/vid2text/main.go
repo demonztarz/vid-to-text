@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/demonztarz/vid-to-text/internal/img"
 	"github.com/demonztarz/vid-to-text/internal/ocr"
 	"github.com/demonztarz/vid-to-text/internal/pipeline"
 	"github.com/demonztarz/vid-to-text/internal/tools"
@@ -52,6 +51,7 @@ Options for run (also accepted by the stage commands, and saved in run.json):
 `
 
 func main() {
+	lowerPriority()
 	attachConsole(len(os.Args) >= 2 && commands[os.Args[1]] && os.Args[1] != "app" && os.Args[1] != "gui")
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -133,7 +133,7 @@ func cmdApp(ctx context.Context, args []string, video string) error {
 type flags struct {
 	*flag.FlagSet
 	out, run, from, roi                      *string
-	method, paper, lang                      *string
+	method, paper, lang, cpu, font           *string
 	jobs, step, scale, dpi, psm, minGap, pgH *int
 	proof                                    *int
 	blend                                    *float64
@@ -151,7 +151,9 @@ func newFlags(name string) *flags {
 	f.method = fs.String("method", "auto", "page combining: auto, stitch or superres")
 	f.paper = fs.String("paper", "auto", "output paper: auto, letter or a4")
 	f.lang = fs.String("lang", "eng", "Tesseract language(s), e.g. eng or eng+fra")
-	f.jobs = fs.Int("jobs", max(1, runtime.NumCPU()/2), "pages processed in parallel")
+	f.jobs = fs.Int("jobs", 0, "pages processed in parallel (default: set by -cpu)")
+	f.font = fs.String("font", "auto", "typeface of the rebuilt pages: auto, serif (Times-like) or sans (Arial-like)")
+	f.cpu = fs.String("cpu", "balanced", "processor use: light (a quarter), balanced (half) or full")
 	f.step = fs.Int("step", 1, "use every Nth video frame (faster, less detail)")
 	f.scale = fs.Int("scale", 2, "super-resolution factor")
 	f.dpi = fs.Int("dpi", 300, "output resolution")
@@ -213,7 +215,7 @@ func (f *flags) config(input string) (*pipeline.Config, error) {
 		return nil, err
 	}
 	return &pipeline.Config{
-		Input: input, Jobs: *f.jobs, Color: *f.color, ROI: roi, Step: *f.step, Blend: *f.blend,
+		Input: input, Jobs: *f.jobs, CPU: *f.cpu, Font: *f.font, Color: *f.color, ROI: roi, Step: *f.step, Blend: *f.blend,
 		MinGap: *f.minGap, PageH: *f.pgH, Method: *f.method, Scale: *f.scale, Paper: *f.paper,
 		DPI: *f.dpi, Darken: *f.darken, NoCrop: *f.noCrop, Lang: *f.lang, Best: *f.best,
 		PSM: *f.psm, Small: *f.small, Proof: *f.proof,
@@ -246,12 +248,12 @@ func cmdRun(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	img.Workers = max(2, runtime.NumCPU()/max(1, *f.jobs))
 	// keep options of an existing run unless new ones were given
 	r, err := pipeline.Open(dir, cfg)
 	if err != nil {
 		return err
 	}
+	r.UseCPU()
 	return r.All(ctx, *f.from)
 }
 
@@ -275,6 +277,12 @@ func cmdStage(ctx context.Context, stage string, args []string) error {
 	c := &r.Cfg
 	if set["jobs"] {
 		c.Jobs = *f.jobs
+	}
+	if set["cpu"] {
+		c.CPU = *f.cpu
+	}
+	if set["font"] {
+		c.Font = *f.font
 	}
 	if set["method"] {
 		c.Method = *f.method
@@ -327,7 +335,7 @@ func cmdStage(ctx context.Context, stage string, args []string) error {
 	if *f.background {
 		return background(dir, append([]string{stage}, args...))
 	}
-	img.Workers = max(2, runtime.NumCPU()/max(1, c.Jobs))
+	r.UseCPU()
 	steps := map[string]func(context.Context) error{
 		"frames": r.Frames, "combine": r.Combine, "clean": r.Clean, "ocr": r.OCR,
 		"pdf": r.SearchablePDF, "proof": r.Proof, "rebuild": r.Rebuild, "qa": r.QA,

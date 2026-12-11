@@ -179,8 +179,13 @@ corrections, and the previous recognition is kept as `4-ocr/page-N.prev.json`.
 measured from the scan and the horizontal scale matched to the original
 word widths: body text, side notes, headings, contents pages (dot leaders
 on a common grid, right-aligned page numbers), page numbers, running heads
-and captions. Fonts are Liberation Serif (same letter widths as Times) and
-Liberation Sans Bold for headings, embedded in the PDF. Photos and drawings
+and captions. The typeface is chosen to match the document: a few pages are
+set in both Liberation Serif (same letter widths as Times) and Liberation
+Sans (same widths as Arial), each is laid over the scan, and the one that
+matches better is used for the whole document (`-font serif` or `-font sans`
+forces one; the app has the same choice under Settings). Headings are bold;
+numbered section titles ("8.1 Purpose ...") and lines set clearly larger
+than the body are recognised as headings. The fonts are embedded in the PDF. Photos and drawings
 are kept as images; straight rules are redrawn as sharp vector lines.
 Repeated headers and footers are made consistent across pages (odd and even
 pages separately) and page numbers are fitted to the page sequence.
@@ -239,5 +244,8 @@ Set `VID2TEXT_DEBUG=1` to log the motion measured for every frame.
   `-roi x,y,w,h`.
 * `-method stitch` skips super-resolution (faster); `-step 2` uses every
   second frame.
+* vid2text runs at low priority, so other programs come first. `-cpu light`
+  uses about a quarter of the processor cores, `-cpu balanced` (the default)
+  about half, and `-cpu full` all of them (the app has the same choice).
 
 Fonts: Liberation fonts, SIL Open Font License (`internal/fonts/files/LICENSE-OFL.txt`).

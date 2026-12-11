@@ -509,6 +509,7 @@ type newRun struct {
 	Darken bool   `json:"darken"`
 	Lang   string `json:"lang"`
 	Step   int    `json:"step"`
+	CPU    string `json:"cpu"`
 }
 
 func (s *server) createRun(w http.ResponseWriter, r *http.Request) {
@@ -538,7 +539,7 @@ func (s *server) createRun(w http.ResponseWriter, r *http.Request) {
 	cfg := &pipeline.Config{
 		Input: nr.Input, Name: id, Paper: nr.Paper, Color: nr.Color, Best: nr.Best, Small: nr.Small,
 		Method: nr.Method, Darken: nr.Darken, Lang: nr.Lang, Step: nr.Step,
-		Jobs: max(1, runtime.NumCPU()/2), Blend: 0.8,
+		CPU: nr.CPU, Blend: 0.8,
 	}
 	if _, err := pipeline.Open(filepath.Join(s.opt.RunsDir, id), cfg); err != nil {
 		writeErr(w, 500, err)
@@ -556,7 +557,7 @@ func (s *server) startStage(w http.ResponseWriter, id, what string) {
 		if err != nil {
 			return err
 		}
-		img.Workers = max(2, runtime.NumCPU()/max(1, r.Cfg.Jobs))
+		r.UseCPU()
 		var run func() error
 		switch {
 		case what == "all":
@@ -837,6 +838,7 @@ func (s *server) saveSettings(w http.ResponseWriter, req *http.Request, dir stri
 	r.Cfg.Paper, r.Cfg.Color, r.Cfg.Best, r.Cfg.Small = c.Paper, c.Color, c.Best, c.Small
 	r.Cfg.Method, r.Cfg.Darken, r.Cfg.Lang, r.Cfg.Step = c.Method, c.Darken, c.Lang, c.Step
 	r.Cfg.MinGap, r.Cfg.PageH, r.Cfg.NoCrop, r.Cfg.ROI = c.MinGap, c.PageH, c.NoCrop, c.ROI
+	r.Cfg.CPU, r.Cfg.Font = c.CPU, c.Font
 	if err := r.SaveConfig(); err != nil {
 		writeErr(w, 500, err)
 		return

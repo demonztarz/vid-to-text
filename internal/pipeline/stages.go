@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -26,7 +27,7 @@ func (r *Run) forEach(ctx context.Context, stage string, items []string, f func(
 	var mu sync.Mutex
 	var firstErr error
 	done := 0
-	sem := make(chan struct{}, max(1, r.Cfg.Jobs))
+	sem := make(chan struct{}, r.jobs())
 	r.SetStatus(stage, 0, len(items), "running", "")
 	for i, it := range items {
 		if ctx.Err() != nil {
@@ -82,7 +83,7 @@ func (r *Run) Combine(ctx context.Context) error {
 	dir := r.Path(DirPages)
 	os.RemoveAll(dir)
 	res, err := pages.Run(tr, r.Path(DirFrames), dir, pages.Options{
-		Scale: r.Cfg.Scale, Method: r.Cfg.Method, Jobs: r.Cfg.Jobs, Log: r.Logf,
+		Scale: r.Cfg.Scale, Method: r.Cfg.Method, Jobs: r.jobs(), Log: r.Logf,
 	})
 	if err != nil {
 		return err
@@ -161,9 +162,6 @@ func (r *Run) OCR(ctx context.Context) error {
 				r.Logf("  WARNING page %d has corrections; recognition is being redone, so check its line numbers on the new proof sheet (old result kept as page-%04d.prev.json)", n, n)
 			}
 		}
-	}
-	if r.Cfg.Jobs > 1 {
-		os.Setenv("OMP_THREAD_LIMIT", "1")
 	}
 	err = r.forEach(ctx, DirOCR, files, func(_ int, f string) error {
 		n := PageNumber(f)
@@ -355,6 +353,7 @@ func (r *Run) AutoModels() ([]*rebuild.Model, []string, error) {
 			return
 		}
 		m.FindGraphics(page)
+		m.DetectBold(page)
 		models[i] = m
 	})
 	for _, e := range errs {
@@ -469,6 +468,9 @@ func (r *Run) Rebuild(ctx context.Context) error {
 	}
 	for _, n := range notes {
 		r.Logf("  %s", n)
+	}
+	if err := r.chooseFont(ctx, models); err != nil {
+		return err
 	}
 	dir := r.Path(DirRebuilt)
 	os.RemoveAll(dir) // only generated files live here
@@ -592,4 +594,72 @@ func posterize(m *img.Img) *img.Img {
 		}
 	}
 	return out
+}
+
+// chooseFont sets the typeface family of the rebuilt pages: the one set
+// in the run's options, or else the one whose typeset lines match the
+// scan better on the pages with the most body text.
+func (r *Run) chooseFont(ctx context.Context, models []*rebuild.Model) error {
+	sans := false
+	switch r.Cfg.Font {
+	case "sans":
+		sans = true
+	case "serif":
+	default:
+		// sample the pages with the most body text
+		type cand struct {
+			m     *rebuild.Model
+			lines int
+		}
+		var cs []cand
+		for _, m := range models {
+			n := 0
+			for _, l := range m.Live() {
+				if l.Style == rebuild.Body && len(l.Words) >= 5 {
+					n++
+				}
+			}
+			if n >= 3 {
+				cs = append(cs, cand{m, n})
+			}
+		}
+		sort.Slice(cs, func(a, b int) bool { return cs[a].lines > cs[b].lines })
+		if len(cs) > 4 {
+			cs = cs[:4]
+		}
+		if len(cs) == 0 {
+			break
+		}
+		score := [2]float64{}
+		items := make([]string, len(cs))
+		var mu sync.Mutex
+		err := r.forEach(ctx, DirRebuilt, items, func(i int, _ string) error {
+			page, err := img.Load(cs[i].m.Image)
+			if err != nil {
+				return err
+			}
+			for k, s := range []bool{false, true} {
+				m := cs[i].m.Clone()
+				m.SetSans(s)
+				m.PrepareDropCaps(page)
+				_, sc := rebuild.Check(page, m.Raster(page))
+				mu.Lock()
+				score[k] += sc
+				mu.Unlock()
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		sans = score[1] > score[0]
+		r.Logf("  typeface: %s (matched the scan %.2f vs %.2f for %s)",
+			map[bool]string{true: "sans-serif (Arial look-alike)", false: "serif (Times look-alike)"}[sans],
+			math.Max(score[0], score[1])/float64(len(cs)), math.Min(score[0], score[1])/float64(len(cs)),
+			map[bool]string{true: "serif", false: "sans-serif"}[sans])
+	}
+	for _, m := range models {
+		m.SetSans(sans)
+	}
+	return nil
 }

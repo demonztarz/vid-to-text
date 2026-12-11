@@ -78,9 +78,36 @@ type Model struct {
 	Column   [2]int // main text column x0, x1
 	BodySize float64
 	bodyHS   float64 // typical width scale of body lines (0 = not computed)
+	// Sans sets the text in the Arial/Helvetica look-alike instead of the
+	// Times look-alike (headings are always sans bold).
+	Sans bool
 }
 
-// FaceFor returns the font for a line.
+// SetSans chooses the document's typeface family.
+func (m *Model) SetSans(sans bool) {
+	if m.Sans != sans {
+		m.Sans = sans
+		m.bodyHS = 0 // width scales depend on the face
+	}
+}
+
+// Face returns the font for a line.
+func (m *Model) Face(l *TLine) string {
+	if m.Sans {
+		switch {
+		case l.Style == Heading && l.Italic:
+			return fonts.SansItalic
+		case l.Style == Heading, l.Bold:
+			return fonts.SansBold
+		case l.Italic, l.Style == Caption:
+			return fonts.SansItalic
+		}
+		return fonts.Sans
+	}
+	return FaceFor(l)
+}
+
+// FaceFor returns the serif-family font for a line.
 func FaceFor(l *TLine) string {
 	switch l.Style {
 	case Heading:
@@ -122,9 +149,55 @@ func ascentFrac(text, face string) float64 {
 	return f.XHeight
 }
 
-// estimateSize derives the font size (pixels) from the line box and baseline.
+// dropJunk removes "words" that are marks on the page rather than text,
+// such as a viewer's comment icon read as '>) .
+func dropJunk(ws []ocr.Word) []ocr.Word {
+	var out []ocr.Word
+	for _, w := range ws {
+		// a mark stuck to the end of a word: "Courses'>)"
+		if i := strings.IndexAny(w.Text, "<>{}|\\~^"); i > 0 {
+			w.Text = strings.TrimRight(w.Text[:i], "'\"’”")
+		}
+		alnum, odd := false, false
+		for _, r := range w.Text {
+			switch {
+			case unicode.IsLetter(r) || unicode.IsDigit(r):
+				alnum = true
+			case strings.ContainsRune("<>{}[]|\\~^`", r):
+				odd = true
+			}
+		}
+		if !alnum && (odd || w.Conf < 50 && len([]rune(w.Text)) >= 2) {
+			continue
+		}
+		// a list mark read as another sign: "*", "+", "«", "°", "·"
+		if len(out) == 0 && len(ws) > 1 && len([]rune(w.Text)) == 1 && strings.Contains("*+«°·●▪■", w.Text) {
+			w.Text = "•"
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// estimateSize derives the font size (pixels) from the letters' height
+// above the baseline (the tops of the words, so that a mark next to the
+// line does not make it look bigger).
 func estimateSize(l *TLine) float64 {
-	asc := l.Baseline - float64(l.Box[1])
+	top := float64(l.Box[1])
+	var tops []float64
+	for _, w := range l.Words {
+		for _, r := range w.Text {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				tops = append(tops, float64(w.Box[1]))
+				break
+			}
+		}
+	}
+	if len(tops) > 0 {
+		sort.Float64s(tops)
+		top = tops[len(tops)/4] // words with capitals or ascenders reach highest
+	}
+	asc := l.Baseline - top
 	if asc < 3 {
 		asc = float64(l.height()) * 0.75
 	}
@@ -136,6 +209,7 @@ var (
 	reNumEnd  = regexp.MustCompile(`([0-9]+|[ivxlcdmIVXLCDM]+)\s*$`)
 	rePageNum = regexp.MustCompile(`^[\s\-–—\[\(]*([0-9]{1,4}|[ivxlcdmIVXLCDM]{1,7})[\s\-–—\]\)]*$`)
 	reDots    = regexp.MustCompile(`^[.·…_\s]+$`)
+	reSection = regexp.MustCompile(`^[0-9]{1,2}(\.[0-9]{1,2}){0,3}\.?\s+[A-Z]`)
 )
 
 // FromLayout builds a page model from OCR output and classifies lines.
@@ -145,14 +219,26 @@ func FromLayout(n int, lay *ocr.Layout, photos [][4]int, dpi int) *Model {
 		m.DPI = 300
 	}
 	for _, l := range lay.Lines {
+		words := dropJunk(l.Words)
+		if len(words) == 0 {
+			continue
+		}
+		text := l.Text
+		ts := make([]string, len(words))
+		for i, w := range words {
+			ts[i] = w.Text
+		}
+		if j := strings.Join(ts, " "); strings.Join(strings.Fields(text), " ") != j {
+			text = j // marks were removed
+		}
 		conf := 0.0
-		for _, w := range l.Words {
+		for _, w := range words {
 			conf += w.Conf
 		}
-		conf /= float64(max(1, len(l.Words)))
+		conf /= float64(len(words))
 		m.Lines = append(m.Lines, &TLine{
-			ID: fmt.Sprint(l.ID), Box: l.Box, Baseline: l.Baseline, Words: l.Words,
-			Text: l.Text, Style: Body, Conf: conf,
+			ID: fmt.Sprint(l.ID), Box: l.Box, Baseline: l.Baseline, Words: words,
+			Text: text, Style: Body, Conf: conf,
 		})
 	}
 	m.classify()
@@ -228,6 +314,11 @@ func (m *Model) classify() {
 		case rePageNum.MatchString(t) && (inTopBand || inBotBand) && len(t) <= 9:
 			l.Style = PageNum
 		case l.Size > 1.3*m.BodySize && len(t) < 90:
+			l.Style = Heading
+		case reSection.MatchString(t) && len(t) < 80 && !endsSentence(t) && l.Size >= 1.02*m.BodySize:
+			l.Style = Heading // "9.2.1 Visual Arts Process Diary"
+		case l.Size >= 1.15*m.BodySize && len(t) < 70 && !endsSentence(t) && w < colW*85/100 && !inBotBand &&
+			startsUpper(t):
 			l.Style = Heading
 		case inTopBand && w < colW*9/10 && len(m.Lines) > 3:
 			l.Style = Header
@@ -439,4 +530,15 @@ func (m *Model) Text() string {
 		sb.WriteString("\n")
 	}
 	return sb.String()
+}
+
+func endsSentence(t string) bool {
+	return strings.HasSuffix(t, ".") || strings.HasSuffix(t, ",") || strings.HasSuffix(t, ";")
+}
+
+func startsUpper(t string) bool {
+	for _, r := range t {
+		return unicode.IsUpper(r) || unicode.IsDigit(r)
+	}
+	return false
 }

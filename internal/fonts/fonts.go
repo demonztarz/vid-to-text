@@ -52,6 +52,7 @@ const (
 	SerifItalic = "serif-italic"
 	Sans        = "sans"
 	SansBold    = "sans-bold"
+	SansItalic  = "sans-italic"
 )
 
 var fileOf = map[string][2]string{
@@ -60,6 +61,7 @@ var fileOf = map[string][2]string{
 	SerifItalic: {"LiberationSerif-Italic.ttf", "LiberationSerif-Italic"},
 	Sans:        {"LiberationSans-Regular.ttf", "LiberationSans"},
 	SansBold:    {"LiberationSans-Bold.ttf", "LiberationSans-Bold"},
+	SansItalic:  {"LiberationSans-Italic.ttf", "LiberationSans-Italic"},
 }
 
 // Get returns a face by name (see the constants); unknown names give Serif.

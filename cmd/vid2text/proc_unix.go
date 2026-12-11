@@ -23,3 +23,8 @@ func pauseIfOwnConsole() {}
 func attachConsole(cli bool) {}
 
 func showError(msg string) {}
+
+// lowerPriority makes vid2text (and its helpers) give way to other programs.
+func lowerPriority() {
+	syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10)
+}

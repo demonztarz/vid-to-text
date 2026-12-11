@@ -16,8 +16,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/demonztarz/vid-to-text/internal/img"
+	"github.com/demonztarz/vid-to-text/internal/video"
 	"sync"
 	"time"
 )
@@ -39,6 +43,8 @@ type Config struct {
 	Input  string  `json:"input"`
 	Name   string  `json:"name"`
 	Jobs   int     `json:"jobs"`
+	CPU    string  `json:"cpu,omitempty"`  // light, balanced (default) or full
+	Font   string  `json:"font,omitempty"` // rebuilt text: auto (default), serif or sans
 	Color  bool    `json:"color"`
 	ROI    [4]int  `json:"roi,omitempty"`
 	Step   int     `json:"step,omitempty"`
@@ -235,4 +241,36 @@ func PageNumber(path string) int {
 	var n int
 	fmt.Sscanf(filepath.Base(path), "page-%04d", &n)
 	return n
+}
+
+// Threads is how many processor threads a run may use: a quarter of the
+// computer's for "light", all for "full", half otherwise.
+func (c *Config) Threads() int {
+	n := runtime.NumCPU()
+	switch c.CPU {
+	case "light", "low":
+		return max(1, n/4)
+	case "full", "max":
+		return n
+	}
+	return max(1, n/2)
+}
+
+// UseCPU applies the run's processor limit to this program and to the
+// helpers it starts (ffmpeg, Tesseract).
+func (r *Run) UseCPU() {
+	t := r.Cfg.Threads()
+	runtime.GOMAXPROCS(t)
+	img.Workers = t
+	video.Threads = t
+	os.Setenv("OMP_THREAD_LIMIT", "1") // Tesseract: one thread per page; pages run side by side
+}
+
+// jobs is how many pages are worked on at once.
+func (r *Run) jobs() int {
+	t := r.Cfg.Threads()
+	if r.Cfg.Jobs > 0 {
+		return max(1, min(r.Cfg.Jobs, t))
+	}
+	return t
 }

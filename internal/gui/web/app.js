@@ -235,6 +235,7 @@ function showNewOptions(path) {
     color: h("input", { type: "checkbox" }),
     darken: h("input", { type: "checkbox", checked: true }),
     small: h("input", { type: "checkbox" }),
+    cpu: cpuSelect(localStorage.getItem("cpu")),
     method: h("select", {}, h("option", { value: "auto" }, "Automatic (recommended)"), h("option", { value: "superres" }, "Always combine frames for sharper text"), h("option", { value: "stitch" }, "Always use the plain stitch")),
   };
   const start = h("button", { class: "primary big", onclick: go }, "Start");
@@ -245,6 +246,7 @@ function showNewOptions(path) {
     h("div", { class: "opts" },
       h("label", { class: "field" }, h("span", {}, "Paper size"), f.paper),
       h("label", { class: "field" }, h("span", {}, "Sharpening"), f.method),
+      h("label", { class: "field" }, h("span", {}, "Computer use while working"), f.cpu),
       h("label", { class: "opt" }, f.best, h("div", {}, "Higher-accuracy text reading", h("div", { class: "muted small" }, info && !info.best_model ? "Downloads a 15 MB model the first time." : "Slower, makes fewer mistakes."))),
       h("label", { class: "opt" }, f.darken, h("div", {}, "Darken faint text", h("div", { class: "muted small" }, "Strengthens light or thin lines of print."))),
       h("label", { class: "opt" }, f.color, h("div", {}, "Keep colour", h("div", { class: "muted small" }, "For documents with colour photos or highlights."))),
@@ -254,11 +256,14 @@ function showNewOptions(path) {
   async function go() {
     start.disabled = true;
     try {
-      const r = await api("runs", { body: { input: path, name: f.name.value.trim(), paper: f.paper.value, best: f.best.checked, color: f.color.checked, darken: f.darken.checked, small: f.small.checked, method: f.method.value, lang: "eng" } });
+      const r = await api("runs", { body: { input: path, name: f.name.value.trim(), paper: f.paper.value, best: f.best.checked, color: f.color.checked, darken: f.darken.checked, small: f.small.checked, method: f.method.value, cpu: f.cpu.value, lang: "eng" } });
+      localStorage.setItem("cpu", f.cpu.value);
       location.hash = "#/p/" + enc(r.id);
     } catch (e) { toast(e.message, true); start.disabled = false; }
   }
 }
+
+const cpuSelect = (v) => h("select", {}, [["light", "Light: leaves most of the computer free (slowest)"], ["balanced", "Balanced: about half the computer"], ["full", "Full speed: uses the whole computer"]].map(([k, t]) => h("option", { value: k, selected: (v || "balanced") === k }, t)));
 
 // ---------- setup ----------
 async function viewSetup() {
@@ -497,11 +502,13 @@ async function viewProject(id, tab) {
       lang: h("input", { type: "text", value: c.lang || "eng", size: 8 }),
       step: h("input", { type: "number", min: 0, value: c.step || 0, style: "width:90px" }),
       mingap: h("input", { type: "number", min: 0, value: c.min_gap || 0, style: "width:90px" }),
+      cpu: cpuSelect(c.cpu),
+      font: h("select", {}, [["", "Automatic: matches the scan"], ["serif", "Serif (Times look-alike)"], ["sans", "Sans-serif (Arial look-alike)"]].map(([k, t]) => h("option", { value: k, selected: (c.font === "auto" ? "" : c.font || "") === k }, t))),
       pageh: h("input", { type: "number", min: 0, value: c.page_height || 0, style: "width:90px" }),
     };
     const save = async () => {
       try {
-        d.config = await api(`runs/${enc(id)}/settings`, { body: { ...c, paper: f.paper.value, method: f.method.value, best: f.best.checked, darken: f.darken.checked, color: f.color.checked, small: f.small.checked, no_crop: f.nocrop.checked, lang: f.lang.value.trim() || "eng", step: +f.step.value || 0, min_gap: +f.mingap.value || 0, page_height: +f.pageh.value || 0 } });
+        d.config = await api(`runs/${enc(id)}/settings`, { body: { ...c, paper: f.paper.value, method: f.method.value, best: f.best.checked, darken: f.darken.checked, color: f.color.checked, small: f.small.checked, no_crop: f.nocrop.checked, lang: f.lang.value.trim() || "eng", step: +f.step.value || 0, min_gap: +f.mingap.value || 0, page_height: +f.pageh.value || 0, cpu: f.cpu.value, font: f.font.value } });
         toast("Saved. Redo the steps they affect to use the new settings.");
       } catch (e) { toast(e.message, true); }
     };
@@ -510,6 +517,8 @@ async function viewProject(id, tab) {
       h("div", { class: "opts" },
         h("label", { class: "field" }, h("span", {}, "Paper size (Clean up)"), f.paper),
         h("label", { class: "field" }, h("span", {}, "Sharpening (Build pages)"), f.method),
+        h("label", { class: "field" }, h("span", {}, "Computer use while working (takes effect on the next start)"), f.cpu),
+        h("label", { class: "field" }, h("span", {}, "Typeface (Rebuild)"), f.font),
         h("label", { class: "opt" }, f.best, "Higher-accuracy text reading (Read text)"),
         h("label", { class: "opt" }, f.darken, "Darken faint text (Clean up)"),
         h("label", { class: "opt" }, f.color, "Keep colour (Clean up)"),

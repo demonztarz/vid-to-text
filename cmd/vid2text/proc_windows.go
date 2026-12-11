@@ -89,3 +89,11 @@ func showError(msg string) {
 	const mbIconError = 0x10
 	user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), mbIconError)
 }
+
+// lowerPriority makes vid2text (and the helpers it starts, which inherit
+// it) give way to other programs.
+func lowerPriority() {
+	const belowNormal = 0x00004000 // BELOW_NORMAL_PRIORITY_CLASS
+	h, _, _ := kernel32.NewProc("GetCurrentProcess").Call()
+	kernel32.NewProc("SetPriorityClass").Call(h, belowNormal)
+}

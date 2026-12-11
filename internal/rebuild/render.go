@@ -31,7 +31,7 @@ func (m *Model) typicalHS() float64 {
 		if l.Deleted || l.Style != Body || len(l.Words) < 5 || l.Size <= 0 {
 			continue
 		}
-		ft := fonts.Get(FaceFor(l))
+		ft := fonts.Get(m.Face(l))
 		var sb, sn float64
 		for _, w := range l.Words {
 			sb += float64(w.Box[2] - w.Box[0])
@@ -59,7 +59,7 @@ func isLeaderWord(t string) bool {
 
 // Runs lays out one line.
 func (m *Model) Runs(l *TLine) []Run {
-	face := FaceFor(l)
+	face := m.Face(l)
 	ft := fonts.Get(face)
 	size := l.Size
 	if size <= 0 {
