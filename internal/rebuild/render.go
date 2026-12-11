@@ -20,6 +20,34 @@ type Run struct {
 
 func clampF(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
 
+// typicalHS is the median ratio of recognised word widths to font widths
+// over the page's longer body lines.
+func (m *Model) typicalHS() float64 {
+	if m.bodyHS > 0 {
+		return m.bodyHS
+	}
+	var rs []float64
+	for _, l := range m.Lines {
+		if l.Deleted || l.Style != Body || len(l.Words) < 5 || l.Size <= 0 {
+			continue
+		}
+		ft := fonts.Get(FaceFor(l))
+		var sb, sn float64
+		for _, w := range l.Words {
+			sb += float64(w.Box[2] - w.Box[0])
+			sn += ft.WidthStr(w.Text, l.Size)
+		}
+		if sn > 0 {
+			rs = append(rs, sb/sn)
+		}
+	}
+	m.bodyHS = 1
+	if len(rs) > 0 {
+		m.bodyHS = clampF(img.Median(rs), 0.75, 1.25)
+	}
+	return m.bodyHS
+}
+
 // isLeaderWord reports whether a word is (mostly) leader dots.
 func isLeaderWord(t string) bool {
 	if reDots.MatchString(t) {
@@ -53,11 +81,34 @@ func (m *Model) Runs(l *TLine) []Run {
 		if sumNat > 0 {
 			hs = clampF(sumBox/sumNat, 0.7, 1.35)
 		}
+		// stay close to the page's typical width scale: blurred word
+		// boxes of short or punctuated lines are unreliable
+		med := m.typicalHS()
+		tol := 0.08
+		if l.Style != Body {
+			tol = 0.15
+		}
+		hs = clampF(hs, med*(1-tol), med*(1+tol))
 		var runs []Run
+		space := ft.Widths[' '] * size
 		for i, w := range l.Words {
-			nat := ft.Width(encs[i], size) * hs
-			x := float64(w.Box[0]) + (float64(w.Box[2]-w.Box[0])-nat)/2
-			runs = append(runs, Run{face, size, x, l.Baseline, hs, encs[i]})
+			whs := hs
+			nat := ft.Width(encs[i], size) * whs
+			bx1 := w.Box[2]
+			if i+1 < len(l.Words) && bx1 > l.Words[i+1].Box[0] {
+				bx1 = l.Words[i+1].Box[0] // recognition boxes sometimes overrun
+			}
+			x := float64(w.Box[0]) + (float64(bx1-w.Box[0])-nat)/2
+			x = math.Max(x, float64(w.Box[0])-0.15*size)
+			// never run into the next word: squeeze this one if needed
+			if i+1 < len(l.Words) {
+				limit := float64(l.Words[i+1].Box[0]) - 0.5*space
+				if x+nat > limit && nat > 0 {
+					x = math.Min(x, float64(w.Box[0]))
+					whs = math.Max(0.6, math.Min(whs, whs*(limit-x)/nat))
+				}
+			}
+			runs = append(runs, Run{face, size, x, l.Baseline, whs, encs[i]})
 		}
 		return runs
 	}
@@ -108,28 +159,16 @@ func (m *Model) tocRuns(l *TLine, ft *fonts.Font, face string, size float64) []R
 	}
 	var title []part
 	var num *part
-	leaderStart := -1.0
 	if !l.Edited && len(l.Words) > 0 {
-		ws := l.Words
-		last := ws[len(ws)-1]
-		if rePageNum.MatchString(last.Text) && len(ws) > 1 {
-			num = &part{last.Text, float64(last.Box[0]), float64(last.Box[2])}
-			ws = ws[:len(ws)-1]
+		tw, nw := tocWords(l)
+		if nw != nil {
+			num = &part{nw.Text, float64(nw.Box[0]), float64(nw.Box[2])}
 		}
-		for _, w := range ws {
-			if isLeaderWord(w.Text) {
-				if leaderStart < 0 {
-					leaderStart = float64(w.Box[0])
-				}
+		for _, w := range tw {
+			if w.Text == "" {
 				continue
 			}
-			// a word with trailing leader dots, e.g. "Introduction......"
-			t := strings.TrimRight(w.Text, ".· ")
-			if t != w.Text && len(w.Text)-len(t) >= 3 {
-				title = append(title, part{t, float64(w.Box[0]), float64(w.Box[0]) + ft.WidthStr(t, size)})
-				continue
-			}
-			title = append(title, part{w.Text, float64(w.Box[0]), float64(w.Box[2])})
+			title = append(title, part{w.Text, float64(w.Box[0]), float64(w.Box[0]) + math.Min(float64(w.Box[2]-w.Box[0]), ft.WidthStr(w.Text, size)*1.3)})
 		}
 	} else {
 		t := strings.TrimSpace(l.Text)
@@ -149,13 +188,21 @@ func (m *Model) tocRuns(l *TLine, ft *fonts.Font, face string, size float64) []R
 	}
 	var runs []Run
 	titleEnd := float64(l.Box[0])
+	// one horizontal scale for the whole title
+	hs := 1.0
+	if !l.Edited {
+		var sb, sn float64
+		for _, p := range title {
+			sb += p.x1 - p.x0
+			sn += ft.WidthStr(p.text, size)
+		}
+		if sn > 0 {
+			hs = clampF(sb/sn, 0.85, 1.15)
+		}
+	}
 	for _, p := range title {
 		enc := fonts.Encode(p.text)
 		nat := ft.Width(enc, size)
-		hs := 1.0
-		if nat > 0 && !l.Edited {
-			hs = clampF((p.x1-p.x0)/nat, 0.75, 1.3)
-		}
 		runs = append(runs, Run{face, size, p.x0, l.Baseline, hs, enc})
 		titleEnd = math.Max(titleEnd, p.x0+nat*hs)
 	}

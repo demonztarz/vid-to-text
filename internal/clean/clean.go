@@ -371,7 +371,7 @@ func levelsBW(v, black float32) float32 {
 	if t >= 1 {
 		return 255
 	}
-	return 255 * float32(math.Pow(float64(t), 1.15))
+	return 255 * float32(math.Pow(float64(t), 1.05))
 }
 
 func keepLarge(m []bool, nx, ny, minN int) []bool {

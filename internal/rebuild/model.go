@@ -77,6 +77,7 @@ type Model struct {
 	DropCaps [][4]int
 	Column   [2]int // main text column x0, x1
 	BodySize float64
+	bodyHS   float64 // typical width scale of body lines (0 = not computed)
 }
 
 // FaceFor returns the font for a line.
@@ -226,6 +227,8 @@ func (m *Model) classify() {
 		switch {
 		case rePageNum.MatchString(t) && (inTopBand || inBotBand) && len(t) <= 9:
 			l.Style = PageNum
+		case l.Size > 1.3*m.BodySize && len(t) < 90:
+			l.Style = Heading
 		case inTopBand && w < colW*9/10 && len(m.Lines) > 3:
 			l.Style = Header
 		case inBotBand && w < colW*9/10 && len(m.Lines) > 3:
@@ -242,6 +245,25 @@ func (m *Model) classify() {
 			l.Style = Heading
 		}
 	}
+	// contents pages: several lines ending in a right-aligned page number
+	var tocLike []*TLine
+	for _, l := range m.Lines {
+		if !l.Deleted && (l.Style == Body || l.Style == TOC) && m.isTOCLike(l) {
+			tocLike = append(tocLike, l)
+		}
+	}
+	if len(tocLike) >= 3 {
+		for _, l := range tocLike {
+			l.Style = TOC
+		}
+	}
+	for _, l := range m.Lines {
+		if l.Style == TOC && !l.Edited {
+			if title, num, ok := tocParts(l); ok {
+				l.Text = title + " .... " + num
+			}
+		}
+	}
 	// auto drop caps: a lone big letter
 	for _, l := range m.Lines {
 		t := strings.TrimSpace(l.Text)
@@ -253,7 +275,8 @@ func (m *Model) classify() {
 	}
 	// snap sizes of body lines to the page's body size (consistent type)
 	for _, l := range m.Lines {
-		if l.Style == Body && math.Abs(l.Size-m.BodySize) < 0.15*m.BodySize {
+		// body type is one size per page; only a clear outlier keeps its own
+		if l.Style == Body && math.Abs(l.Size-m.BodySize) < 0.3*m.BodySize {
 			l.Size = m.BodySize
 		}
 	}
@@ -271,11 +294,84 @@ func (m *Model) snapStyleSizes() {
 	for st, ss := range by {
 		med := img.Median(ss)
 		for _, l := range m.Lines {
-			if l.Style == st && math.Abs(l.Size-med) < 0.12*med {
+			if l.Style == st && math.Abs(l.Size-med) < 0.3*med {
 				l.Size = med
 			}
 		}
 	}
+}
+
+var reLeaderJunk = regexp.MustCompile(`^[.·…,:;'"` + "`" + `~_\-–—eoc0]+$`)
+
+// isLeaderJunk reports whether a recognised word is really part of a dot leader.
+func isLeaderJunk(t string) bool { return isLeaderWord(t) || reLeaderJunk.MatchString(t) }
+
+// isTOCLike: the last word is a page number at the right of the column and
+// the line spans most of the column.
+func (m *Model) isTOCLike(l *TLine) bool {
+	if len(l.Words) < 2 {
+		return false
+	}
+	last := l.Words[len(l.Words)-1]
+	if !rePageNum.MatchString(last.Text) {
+		return false
+	}
+	colW := m.Column[1] - m.Column[0]
+	return abs(last.Box[2]-m.Column[1]) < colW/25 && l.Box[2]-l.Box[0] > colW*6/10
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// tocWords splits a contents line into title words, leader and page number.
+func tocWords(l *TLine) (title []ocr.Word, num *ocr.Word) {
+	ws := l.Words
+	if len(ws) > 1 && rePageNum.MatchString(ws[len(ws)-1].Text) {
+		num = &ws[len(ws)-1]
+		ws = ws[:len(ws)-1]
+	}
+	gapLimit := 0.6 * l.Size
+	if gapLimit <= 0 {
+		gapLimit = 0.6 * float64(l.height())
+	}
+	for i, w := range ws {
+		if isLeaderJunk(w.Text) {
+			title = ws[:i]
+			break
+		}
+		// leader dots begin after a wider gap than between words
+		if i > 0 && float64(w.Box[0]-ws[i-1].Box[2]) > gapLimit {
+			title = ws[:i]
+			break
+		}
+		title = ws[:i+1]
+	}
+	// a stray short token just before the leader ("2.", "0") is junk too
+	if n := len(title); n > 1 {
+		if t := title[n-1].Text; len([]rune(t)) <= 2 && !strings.ContainsFunc(t, unicode.IsLetter) {
+			title = title[:n-1]
+		}
+	}
+	for i := range title {
+		title[i].Text = strings.TrimRight(title[i].Text, ".·")
+	}
+	return title, num
+}
+
+func tocParts(l *TLine) (string, string, bool) {
+	title, num := tocWords(l)
+	if num == nil || len(title) == 0 {
+		return "", "", false
+	}
+	var t []string
+	for _, w := range title {
+		t = append(t, w.Text)
+	}
+	return strings.Join(t, " "), num.Text, true
 }
 
 func tocByGap(l *TLine) bool {

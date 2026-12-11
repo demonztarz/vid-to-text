@@ -38,7 +38,7 @@ func TestMatchSubpixel(t *testing.T) {
 	a := view(src, 20, 10, 640, 360)
 	for _, d := range [][2]float64{{0, 7.3}, {1.4, 23.6}, {-0.7, 101.25}, {0, -12.8}} {
 		b := view(src, 20+d[0], 10+d[1], 640, 360)
-		e := DefaultMatcher().Match(buildPyramid(a, 60), buildPyramid(b, 60), 0, 0)
+		e := DefaultMatcher().Match(buildPyramid(a, 60), buildPyramid(b, 60), 0, 0, 0)
 		if math.Abs(e.DY-d[1]) > 0.35 || math.Abs(e.DX-d[0]) > 0.35 {
 			t.Errorf("shift %v: got %.2f,%.2f", d, e.DX, e.DY)
 		}

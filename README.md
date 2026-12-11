@@ -130,6 +130,10 @@ nopicture 100 200 900 700     do not treat a region as a picture
 ```
 
 Then `vid2text proof -run …` to see the result and `vid2text rebuild -run …`.
+Correction files are never overwritten. Line numbers come from text
+recognition, so if the `ocr` stage is redone (or an earlier stage with
+`-from`), check the new proof sheets: the log warns about pages that have
+corrections, and the previous recognition is kept as `4-ocr/page-N.prev.json`.
 
 **6. Rebuild.** Each line is set at its recorded baseline, with the font size
 measured from the scan and the horizontal scale matched to the original
@@ -158,6 +162,19 @@ scripts/build.sh                         # all systems, into dist/
 go test ./...
 ```
 
-`cmd/mktestvideo` generates a synthetic scrolling-book video for testing.
+`cmd/mktestvideo` generates a synthetic scrolling-book video for testing
+(`go run ./cmd/mktestvideo -o test.mp4 -w 1920 -h 1080 -display 1150`).
+Set `VID2TEXT_DEBUG=1` to log the motion measured for every frame.
+
+## Tips
+
+* Record with the page as wide as the screen allows and scroll steadily;
+  more pixels per letter matters more than anything else.
+* If pages are cut in the wrong places, try `-min-gap`, or `-page-height`
+  for documents without gaps between pages.
+* If a toolbar or overlay moves with the page, give the scrolling area with
+  `-roi x,y,w,h`.
+* `-method stitch` skips super-resolution (faster); `-step 2` uses every
+  second frame.
 
 Fonts: Liberation fonts, SIL Open Font License (`internal/fonts/files/LICENSE-OFL.txt`).

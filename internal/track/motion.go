@@ -66,14 +66,20 @@ type Estimate struct {
 	OK      bool
 }
 
-func variance(m *img.Img) float64 {
-	var s, s2 float64
-	for _, v := range m.Pix {
-		s += float64(v)
-		s2 += float64(v) * float64(v)
+// vTexture is the mean squared vertical gradient: only horizontal
+// structure (text lines, edges across the scroll) tells vertical motion.
+// Static side margins and blank paper score near zero.
+func vTexture(m *img.Img) float64 {
+	var s float64
+	for y := 1; y < m.H; y++ {
+		r0 := m.Pix[(y-1)*m.W:]
+		r1 := m.Pix[y*m.W:]
+		for x := 0; x < m.W; x++ {
+			d := float64(r1[x] - r0[x])
+			s += d * d
+		}
 	}
-	n := float64(len(m.Pix))
-	return s2/n - (s/n)*(s/n)
+	return s / float64(m.W*(m.H-1))
 }
 
 // Matcher estimates displacement between pyramids.
@@ -86,30 +92,29 @@ type Matcher struct {
 // DefaultMatcher suits ordinary scroll recordings.
 func DefaultMatcher() Matcher { return Matcher{MaxShiftFrac: 0.6, MaxDX: 8, MinOverlap: 0.3} }
 
-// Match estimates the displacement of b relative to a. predDY is the
-// expected vertical move (from the previous frame) used to try a narrow
-// search first.
-func (mt Matcher) Match(pa, pb pyramid, predDY, predDX float64) Estimate {
-	top := len(pa) - 1
-	if len(pb)-1 < top {
-		top = len(pb) - 1
-	}
-	scale := 1 << top
-	ca, cb := pa[top], pb[top]
-	tex := variance(pb[min(top, 2)])
-	maxDY := int(mt.MaxShiftFrac * float64(cb.H))
-	maxDX := max(1, mt.MaxDX/scale+1)
+// Match estimates the displacement of b relative to a. predDY/predDX is
+// the expected move (from previous frames); errFloor is the typical
+// full-resolution residual of good matches so far (0 if unknown).
+//
+// The search near the prediction runs at half resolution, fine enough to
+// tell apart repeating text lines (contents pages, tables). Only when that
+// fails (window edge, or residual well above the noise floor) is a full
+// coarse-to-fine search made, and it must be clearly better to win.
+func (mt Matcher) Match(pa, pb pyramid, predDY, predDX, errFloor float64) Estimate {
+	top := min(len(pa), len(pb)) - 1
+	tex := vTexture(pb[min(top, 2)])
 
-	search := func(cy0, cy1, cx0, cx1 int) (int, int, float64) {
+	// search a window at one level; returns best integer shift at that level
+	search := func(lvl, cy0, cy1, cx0, cx1, step int) (int, int, float64) {
+		a, b := pa[lvl], pb[lvl]
 		best := math.Inf(1)
 		bx, by := 0, 0
 		for dy := cy0; dy <= cy1; dy++ {
 			for dx := cx0; dx <= cx1; dx++ {
-				e, ov := ssd(ca, cb, dx, dy, 1)
+				e, ov := ssd(a, b, dx, dy, step)
 				if ov < mt.MinOverlap {
 					continue
 				}
-				// tiny preference for small motion breaks ties on blank views
 				e *= 1 + 1e-4*math.Abs(float64(dy))
 				if e < best {
 					best, bx, by = e, dx, dy
@@ -118,62 +123,68 @@ func (mt Matcher) Match(pa, pb pyramid, predDY, predDX float64) Estimate {
 		}
 		return bx, by, best
 	}
+	// refine from level lvl down to full resolution, then sub-pixel
+	refine := func(lvl, bx, by int) (Estimate, bool) {
+		for l := lvl - 1; l >= 0; l-- {
+			step := 1
+			if l == 0 {
+				step = 2
+			}
+			nx, ny, e := search(l, by*2-2, by*2+2, bx*2-2, bx*2+2, step)
+			if math.IsInf(e, 1) {
+				return Estimate{}, false
+			}
+			bx, by = nx, ny
+		}
+		a, b := pa[0], pb[0]
+		fit := func(em, e0, ep float64) float64 {
+			den := em - 2*e0 + ep
+			if den <= 1e-9 {
+				return 0
+			}
+			return math.Max(-0.5, math.Min(0.5, 0.5*(em-ep)/den))
+		}
+		e0, _ := ssd(a, b, bx, by, 2)
+		eym, _ := ssd(a, b, bx, by-1, 2)
+		eyp, _ := ssd(a, b, bx, by+1, 2)
+		exm, _ := ssd(a, b, bx-1, by, 2)
+		exp, _ := ssd(a, b, bx+1, by, 2)
+		if math.IsInf(e0, 1) {
+			return Estimate{}, false
+		}
+		return Estimate{DX: float64(bx) + fit(exm, e0, exp), DY: float64(by) + fit(eym, e0, eyp),
+			Err: e0, Texture: tex, OK: true}, true
+	}
 
-	py := int(math.Round(predDY / float64(scale)))
-	px := int(math.Round(predDX / float64(scale)))
-	bx, by, be := search(py-3, py+3, px-1, px+1)
-	// verify the narrow result against a full search when it looks poor
-	_, _, typical := search(py, py, px, px)
-	if math.IsInf(be, 1) || be > 0.5*typical+4 || by == py-3 || by == py+3 {
-		fx, fy, fe := search(-maxDY, maxDY, -maxDX, maxDX)
-		if fe < be*0.97 {
-			bx, by, be = fx, fy, fe
+	var est Estimate
+	ok := false
+	poor := true
+	if errFloor > 0 || predDY != 0 {
+		// narrow search at half resolution: ±8 levels-1 px around the prediction
+		l := min(1, top)
+		f := float64(int(1) << l)
+		py := int(math.Round(predDY / f))
+		px := int(math.Round(predDX / f))
+		const win = 8
+		bx, by, e := search(l, py-win, py+win, px-2, px+2, 2)
+		if !math.IsInf(e, 1) {
+			est, ok = refine(l, bx, by)
+			poor = !ok || by == py-win || by == py+win || (errFloor > 0 && est.Err > 3*errFloor+10)
 		}
 	}
-	// refine down the pyramid
-	for lvl := top - 1; lvl >= 0; lvl-- {
-		a, b := pa[lvl], pb[lvl]
-		cx, cy := bx*2, by*2
-		step := 1
-		if lvl == 0 {
-			step = 2
-		}
-		best := math.Inf(1)
-		for dy := cy - 2; dy <= cy+2; dy++ {
-			for dx := cx - 2; dx <= cx+2; dx++ {
-				e, ov := ssd(a, b, dx, dy, step)
-				if ov < mt.MinOverlap*0.9 {
-					continue
-				}
-				if e < best {
-					best, bx, by = e, dx, dy
-				}
+	if poor {
+		scale := 1 << top
+		maxDY := int(mt.MaxShiftFrac * float64(pb[top].H))
+		maxDX := max(1, mt.MaxDX/scale+1)
+		bx, by, e := search(top, -maxDY, maxDY, -maxDX, maxDX, 1)
+		if !math.IsInf(e, 1) {
+			if wide, wok := refine(top, bx, by); wok && (!ok || wide.Err < 0.7*est.Err) {
+				est, ok = wide, true
 			}
 		}
-		be = best
 	}
-	// sub-pixel by parabola fit at full resolution
-	a, b := pa[0], pb[0]
-	fit := func(em, e0, ep float64) float64 {
-		den := em - 2*e0 + ep
-		if den <= 1e-9 {
-			return 0
-		}
-		v := 0.5 * (em - ep) / den
-		return math.Max(-0.5, math.Min(0.5, v))
-	}
-	e0, _ := ssd(a, b, bx, by, 2)
-	eym, _ := ssd(a, b, bx, by-1, 2)
-	eyp, _ := ssd(a, b, bx, by+1, 2)
-	exm, _ := ssd(a, b, bx-1, by, 2)
-	exp, _ := ssd(a, b, bx+1, by, 2)
-	est := Estimate{
-		DX:      float64(bx) + fit(exm, e0, exp),
-		DY:      float64(by) + fit(eym, e0, eyp),
-		Err:     e0,
-		Texture: tex,
-		OK:      !math.IsInf(be, 1),
-	}
+	est.Texture = tex
+	est.OK = ok
 	return est
 }
 

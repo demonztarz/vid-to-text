@@ -148,6 +148,19 @@ func (r *Run) OCR(ctx context.Context) error {
 	}
 	dir := r.Path(DirOCR)
 	os.MkdirAll(dir, 0o755)
+	// line numbers come from recognition: warn when redoing it would
+	// renumber lines that correction files already refer to
+	for _, f := range files {
+		n := PageNumber(f)
+		cmds, _ := rebuild.ParseCorrections(r.Path(DirCorrections, fmt.Sprintf("page-%04d.txt", n)))
+		old := filepath.Join(dir, fmt.Sprintf("page-%04d.json", n))
+		if len(cmds) > 0 {
+			if _, err := os.Stat(old); err == nil {
+				os.Rename(old, filepath.Join(dir, fmt.Sprintf("page-%04d.prev.json", n)))
+				r.Logf("  WARNING page %d has corrections; recognition is being redone, so check its line numbers on the new proof sheet (old result kept as page-%04d.prev.json)", n, n)
+			}
+		}
+	}
 	if r.Cfg.Jobs > 1 {
 		os.Setenv("OMP_THREAD_LIMIT", "1")
 	}
@@ -329,6 +342,7 @@ func (r *Run) Proof(ctx context.Context) error {
 		r.Logf("  %s", n)
 	}
 	dir := r.Path(DirCorrections, "proof")
+	os.RemoveAll(dir) // sheets are regenerated; correction files are kept
 	os.MkdirAll(dir, 0o755)
 	items := make([]string, len(models))
 	return r.forEach(ctx, "proof", items, func(i int, _ string) error {
@@ -382,6 +396,7 @@ func (r *Run) Rebuild(ctx context.Context) error {
 		r.Logf("  %s", n)
 	}
 	dir := r.Path(DirRebuilt)
+	os.RemoveAll(dir) // only generated files live here
 	os.MkdirAll(dir, 0o755)
 	os.MkdirAll(r.Path(DirOutput), 0o755)
 	results := make([]CheckResult, len(models))

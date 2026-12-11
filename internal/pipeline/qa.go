@@ -89,6 +89,7 @@ func densest(m *img.Img, w, h int, photos [][4]int) (int, int) {
 func (r *Run) QA(ctx context.Context) error {
 	r.Logf("== qa: contact sheets, close-ups, sharpness, spot checks")
 	dir := r.Path(DirQA)
+	os.RemoveAll(dir)
 	os.MkdirAll(dir, 0o755)
 	// 1. contact sheets per stage, 20 pages per sheet
 	for _, st := range []string{DirPages, DirClean, DirRebuilt} {

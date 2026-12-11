@@ -201,6 +201,7 @@ func Run(ctx context.Context, path, dir string, o Options) (*Track, error) {
 	var vx, vy float64
 	var sharpHist []float64
 	anchorIdx := 0
+	var errHist []float64
 	lastKeptY := math.Inf(-1)
 	profiles := map[int][]float32{} // frame slice index -> row brightness
 	n := 0
@@ -272,12 +273,19 @@ func Run(ctx context.Context, path, dir string, o Options) (*Track, error) {
 			f.X, f.Y = 0, 0
 		} else {
 			k := float64(len(tr.Frames) - anchorIdx) // frames since the anchor
-			e := mt.Match(prev.pyr, pyr, vy*k, vx*k)
-			if !e.OK || e.Texture < 30 {
+			e := mt.Match(prev.pyr, pyr, vy*k, vx*k, img.Median(errHist))
+			if os.Getenv("VID2TEXT_DEBUG") != "" {
+				o.Log("debug frame %d: dy=%.2f err=%.1f tex=%.2f pred=%.2f", rd.Index, e.DY, e.Err, e.Texture, vy*k)
+			}
+			if !e.OK || e.Texture < 4 {
 				f.Blank = true
 				f.X, f.Y = prev.x+vx*k, prev.y+vy*k
 			} else {
 				f.X, f.Y = prev.x+e.DX, prev.y+e.DY
+				errHist = append(errHist, e.Err)
+				if len(errHist) > 30 {
+					errHist = errHist[1:]
+				}
 			}
 		}
 		// rolling sharpness median of recent frames decides whether this

@@ -151,6 +151,21 @@ func (m *Model) FindGraphics(page *img.Img) {
 			}
 		}
 	}
+	// a short line just below (or above) a picture is its caption
+	for _, l := range m.Lines {
+		if l.Deleted || l.Edited || l.Style != Body {
+			continue
+		}
+		h := l.height()
+		for _, f := range m.Figures {
+			below := l.Box[1] >= f[3] && l.Box[1]-f[3] < 2*h
+			above := l.Box[3] <= f[1] && f[1]-l.Box[3] < 2*h
+			within := l.Box[0] >= f[0]-h && l.Box[2] <= f[2]+4*h
+			if (below || above) && within {
+				l.Style = Caption
+			}
+		}
+	}
 	// rules that lie inside pictures are drawn by the picture
 	var keep []Rule
 	for _, r := range m.Rules {
