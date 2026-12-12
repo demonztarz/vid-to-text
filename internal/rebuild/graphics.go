@@ -2,11 +2,13 @@ package rebuild
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"unicode"
 
 	"github.com/demonztarz/vid-to-text/internal/img"
+	"github.com/demonztarz/vid-to-text/internal/ocr"
 )
 
 // inkMask returns true where the page is dark.
@@ -48,44 +50,85 @@ func (m *Model) FindGraphics(page *img.Img) {
 		mark(expand(l.Box, d, W, H))
 	}
 
+	// Rules (lines of boxes and tables) are found on all the ink except
+	// photos: text cannot make long unbroken strokes, and a table's text
+	// lines run right across its column lines.
+	inPhoto := make([]bool, W*H)
+	for _, p := range m.Photos {
+		for y := max(0, p[1]); y < min(H, p[3]); y++ {
+			for x := max(0, p[0]); x < min(W, p[2]); x++ {
+				inPhoto[y*W+x] = true
+			}
+		}
+	}
+	// a thin line blurred by the recording is grey, so lines are traced on
+	// lighter ink than drawings, and runs may bridge gaps of a pixel or two
+	light := inkMask(page, 175)
+	ruleInk := func(i int) bool { return light[i] && !inPhoto[i] }
+	const bridge = 2
+
 	// horizontal rules: long thin runs
 	minH := max(60, W/14)
 	type seg struct{ x0, x1, y int }
 	var hsegs []seg
 	for y := 0; y < H; y++ {
-		run := 0
+		start, last := -1, -1
 		for x := 0; x <= W; x++ {
-			on := x < W && ink[y*W+x] && !excluded[y*W+x]
-			if on {
-				run++
-				continue
+			if x < W && ruleInk(y*W+x) {
+				if start < 0 || x-last > bridge+1 {
+					if start >= 0 && last+1-start >= minH {
+						hsegs = append(hsegs, seg{start, last + 1, y})
+					}
+					start = x
+				}
+				last = x
 			}
-			if run >= minH {
-				hsegs = append(hsegs, seg{x - run, x, y})
-			}
-			run = 0
+		}
+		if start >= 0 && last+1-start >= minH {
+			hsegs = append(hsegs, seg{start, last + 1, y})
 		}
 	}
 	rules := groupRuns(hsegs, func(s seg) (int, int, int) { return s.x0, s.x1, s.y }, true)
-	// vertical rules
+	// vertical rules: long runs, or shorter ones that run from one
+	// horizontal rule to another (the sides of a small box, the column
+	// lines of a table row)
 	minV := max(60, H/20)
+	minShort := max(12, m.DPI/25)
 	var vsegs []seg
 	for x := 0; x < W; x++ {
-		run := 0
-		for y := 0; y <= H; y++ {
-			on := y < H && ink[y*W+x] && !excluded[y*W+x]
-			if on {
-				run++
-				continue
+		start, last := -1, -1
+		for y := 0; y < H; y++ {
+			if ruleInk(y*W + x) {
+				if start < 0 || y-last > bridge+1 {
+					if start >= 0 && last+1-start >= minShort {
+						vsegs = append(vsegs, seg{start, last + 1, x})
+					}
+					start = y
+				}
+				last = y
 			}
-			if run >= minV {
-				vsegs = append(vsegs, seg{y - run, y, x})
-			}
-			run = 0
+		}
+		if start >= 0 && last+1-start >= minShort {
+			vsegs = append(vsegs, seg{start, last + 1, x})
 		}
 	}
-	rules = append(rules, groupRuns(vsegs, func(s seg) (int, int, int) { return s.x0, s.x1, s.y }, false)...)
+	hrules := rules
+	tol := max(3, m.DPI/100)
+	meets := func(x, y float64) bool {
+		for _, h := range hrules {
+			if math.Abs(y-h.Y0) <= h.Width/2+float64(tol) && x >= h.X0-float64(tol) && x <= h.X1+float64(tol) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, v := range groupRuns(vsegs, func(s seg) (int, int, int) { return s.x0, s.x1, s.y }, false) {
+		if v.Y1-v.Y0 >= float64(minV) || meets(v.X0, v.Y0) && meets(v.X0, v.Y1) {
+			rules = append(rules, v)
+		}
+	}
 	m.Rules = rules
+	m.dropRuleMarks()
 	// rule pixels are not drawings
 	for _, r := range rules {
 		d := int(r.Width/2) + 3
@@ -254,6 +297,71 @@ func (m *Model) leaderDots(ink, excluded []bool, r [4]int) bool {
 		fmt.Fprintf(os.Stderr, "leaders? p%d %v ink %d leader dots %d\n", m.N, r, total, leaders)
 	}
 	return total > 0 && leaders*10 >= total*3
+}
+
+// dropRuleMarks removes the "|" (or "[", "]", "!") that recognition reads
+// where a word touches a vertical rule, as in "|P2" next to a column line.
+func (m *Model) dropRuleMarks() {
+	var vx []float64
+	for _, r := range m.Rules {
+		if r.X0 == r.X1 {
+			vx = append(vx, r.X0)
+		}
+	}
+	if len(vx) == 0 {
+		return
+	}
+	near := func(x float64, size float64) bool {
+		for _, v := range vx {
+			if math.Abs(v-x) <= 0.3*size+3 {
+				return true
+			}
+		}
+		return false
+	}
+	const marks = "|[]!"
+	for _, l := range m.Lines {
+		if l.Edited || len(l.Words) == 0 {
+			continue
+		}
+		size := l.Size
+		if size <= 0 {
+			size = float64(l.height())
+		}
+		changed := false
+		var keep []ocr.Word
+		for _, w := range l.Words {
+			rs := []rune(w.Text)
+			cw := float64(w.Box[2]-w.Box[0]) / float64(max(1, len(rs)))
+			for len(rs) > 0 && strings.ContainsRune(marks, rs[0]) && near(float64(w.Box[0]), size) {
+				rs = rs[1:]
+				w.Box[0] += int(cw)
+				changed = true
+			}
+			for len(rs) > 0 && strings.ContainsRune(marks, rs[len(rs)-1]) && near(float64(w.Box[2]), size) {
+				rs = rs[:len(rs)-1]
+				w.Box[2] -= int(cw)
+				changed = true
+			}
+			if len(rs) == 0 {
+				continue
+			}
+			w.Text = string(rs)
+			keep = append(keep, w)
+		}
+		if changed {
+			l.Words = keep
+			var ts []string
+			for _, w := range keep {
+				ts = append(ts, w.Text)
+			}
+			l.Text = strings.Join(ts, " ")
+			if len(keep) == 0 {
+				l.Deleted = true
+				l.Note = "only a line of a box was read here"
+			}
+		}
+	}
 }
 
 // groupRuns merges runs on adjacent rows/columns into rules.

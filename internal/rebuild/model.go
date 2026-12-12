@@ -159,6 +159,13 @@ func dropJunk(ws []ocr.Word) []ocr.Word {
 		if i := strings.IndexAny(w.Text, "<>{}|\\~^"); i > 0 {
 			w.Text = strings.TrimRight(w.Text[:i], "'\"’”")
 		}
+		// a stroke read as "|" in front of a word: "|P2" (a heavy stem or a
+		// table line)
+		if rs := []rune(w.Text); len(rs) > 1 && rs[0] == '|' && (unicode.IsLetter(rs[1]) || unicode.IsDigit(rs[1])) {
+			cw := (w.Box[2] - w.Box[0]) / len(rs)
+			w.Text = string(rs[1:])
+			w.Box[0] += cw
+		}
 		alnum, odd := false, false
 		for _, r := range w.Text {
 			switch {

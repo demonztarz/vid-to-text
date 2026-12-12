@@ -186,7 +186,10 @@ matches better is used for the whole document (`-font serif` or `-font sans`
 forces one; the app has the same choice under Settings). Headings are bold;
 numbered section titles ("8.1 Purpose ...") and lines set clearly larger
 than the body are recognised as headings. The fonts are embedded in the PDF. Photos and drawings
-are kept as images; straight rules are redrawn as sharp vector lines.
+are kept as images; straight rules are redrawn as sharp vector lines,
+including the sides of small boxes and the column lines of tables (lines are
+traced through text and on faint grey ink, and a short upright stroke counts
+when it runs from one horizontal line to another).
 Decorative lettering is kept as a picture from the scan rather than typeset:
 each line is set on its own in the available faces and laid over the scan,
 and lines whose letter shapes no face matches (outlined, script, pixel,

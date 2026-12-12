@@ -1,6 +1,7 @@
 package rebuild
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -100,5 +101,65 @@ func TestTextCommand(t *testing.T) {
 	}
 	if got := DiffCommands(&Model{Lines: []*TLine{{ID: "4", AsImage: true}}}, []LineState{{ID: "4"}}); len(got) != 1 || got[0] != "4 text" {
 		t.Errorf("diff %v", got)
+	}
+}
+
+// A small box (shorter than any free-standing vertical rule) and a table
+// whose text lines run across its column line keep all their sides; the
+// box edge is grey, as a thin line in a recording is.
+func TestBoxRules(t *testing.T) {
+	page := img.NewFilled(2480, 1600, 1, 255)
+	rect := func(x0, y0, x1, y1 int, v float32) {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				page.Set(x, y, 0, v)
+			}
+		}
+	}
+	m := &Model{N: 1, W: page.W, H: page.H, DPI: 300, BodySize: 42}
+	// box 1000 x 70 with grey 2-pixel edges
+	rect(200, 200, 1200, 202, 120)
+	rect(200, 270, 1200, 272, 120)
+	rect(200, 200, 202, 272, 130)
+	rect(1198, 200, 1200, 272, 130)
+	m.Lines = append(m.Lines, setLine(page, "1", fonts.Sans, "Outcomes", 600, 250, 40))
+	// a two-column table row 600 high, with a text line across the column line
+	rect(200, 400, 2000, 403, 0)
+	rect(200, 1000, 2000, 1003, 0)
+	rect(900, 400, 903, 1003, 0)
+	l := setLine(page, "2", fonts.Sans, "left words here", 220, 500, 40)
+	l.Box[2] = 1500 // the recognised line spans both columns
+	m.Lines = append(m.Lines, l, setLine(page, "3", fonts.Sans, "|P2 explores", 908, 600, 40))
+	m.FindGraphics(page)
+	var vs []float64
+	for _, r := range m.Rules {
+		if r.X0 == r.X1 {
+			vs = append(vs, r.X0)
+		}
+	}
+	want := []float64{201, 1199, 901.5}
+	for _, w := range want {
+		found := false
+		for _, v := range vs {
+			if math.Abs(v-w) < 3 {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no vertical rule at x=%v (have %v)", w, vs)
+		}
+	}
+	if len(vs) != len(want) {
+		t.Errorf("vertical rules %v, want 3", vs)
+	}
+	if got := m.Find("3").Text; got != "P2 explores" {
+		t.Errorf("line 3 %q", got)
+	}
+}
+
+func TestDropJunkStroke(t *testing.T) {
+	ws := dropJunk([]ocr.Word{{Text: "|P2", Box: [4]int{0, 0, 30, 10}, Conf: 90}, {Text: "|", Box: [4]int{40, 0, 42, 10}, Conf: 90}})
+	if len(ws) == 0 || ws[0].Text != "P2" || ws[0].Box[0] != 10 {
+		t.Errorf("got %+v", ws)
 	}
 }
